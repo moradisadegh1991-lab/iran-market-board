@@ -34,7 +34,10 @@ export async function resolveBrsCredential(): Promise<string> {
   return fallback;
 }
 
-export async function saveBrsCredential(value: string, secret: string) {
+export async function saveBrsCredential(value: string) {
+  // Keep the original deployment secret as the encryption root across password changes.
+  const secret = process.env.ADMIN_SECRET;
+  if (!secret) throw new Error('Market encryption secret is not configured');
   if (storeMode !== 'redis') throw new Error('Persistent Redis is required');
   await kv.set(KEY, sealBrsCredential(value, secret));
 }

@@ -6,7 +6,7 @@ import { errMsg } from '@/lib/http';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
+  if (!(await isAdmin(req))) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   const secret = webhookSecret();
   if (!secret) return NextResponse.json({ ok: false, error: 'TELEGRAM_WEBHOOK_SECRET is not set' }, { status: 400 });
   try {

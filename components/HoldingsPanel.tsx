@@ -438,7 +438,7 @@ export default function HoldingsPanel() {
             </label>
           </div>
           <AdminActions>
-            <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} />
+            <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} />
             <button className="btn run" disabled={busy || !secret || !qty || !paid} onClick={add}>
               {busy ? 'در حال ثبت…' : 'افزودن'}
             </button>

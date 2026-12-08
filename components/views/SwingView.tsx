@@ -237,7 +237,7 @@ export default function SwingView() {
       {live && live.status === 'running' ? (
         <SwingSessionCard s={live} title="جلسه مشترک سایت در حال اجرا">
           <AdminActions>
-            <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} />
+            <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} />
             <button className="btn run danger" disabled={liveBusy || !secret} onClick={() => liveAction('stop')}>
               {liveBusy ? 'در حال بستن…' : 'پایان نوسان‌گیری برخط'}
             </button>
@@ -268,12 +268,12 @@ export default function SwingView() {
             </div>
           </div>
           <AdminActions>
-            <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} />
+            <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} />
             <button className="btn run" disabled={liveBusy || !secret || basket.length === 0} onClick={() => liveAction('start')}>
               {liveBusy ? 'در حال شروع…' : 'شروع نوسان‌گیری برخط'}
             </button>
           </AdminActions>
-          <p className="muted small">برای دریافت اعلان هر معامله، در ربات تلگرام دستور <code>/live_on ADMIN_SECRET</code> را بفرستید.</p>
+          <p className="muted small">برای دریافت اعلان هر معامله، در ربات تلگرام دستور <code>/live_on رمز_مدیر</code> را بفرستید.</p>
           {liveErr ? <p className="empty">{liveErr}</p> : null}
         </section>
       )}

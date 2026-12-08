@@ -1,6 +1,7 @@
+import { adminPasswordConfigured, matchesSecret, verifyAdminPassword } from '@/lib/admin-password';
 import Anthropic from '@anthropic-ai/sdk';
 import { NextResponse } from 'next/server';
-import { ADVISOR_MODEL, advisorSecret, buildMessages, marketContext, SYSTEM_PROMPT, validateAdvisorRequest } from '@/lib/advisor';
+import { ADVISOR_MODEL, buildMessages, marketContext, SYSTEM_PROMPT, validateAdvisorRequest } from '@/lib/advisor';
 import { errMsg } from '@/lib/http';
 import { tehranDate } from '@/lib/num';
 import { getSnapshot } from '@/lib/snapshot';
@@ -14,7 +15,7 @@ const DAILY_LIMIT = Number(process.env.ADVISOR_DAILY_LIMIT || 200);
 
 /** GET → is the advisor configured? (no secret needed; reveals nothing but yes/no) */
 export async function GET() {
-  return NextResponse.json({ configured: !!process.env.ANTHROPIC_API_KEY && !!advisorSecret(), model: ADVISOR_MODEL });
+  return NextResponse.json({ configured: !!process.env.ANTHROPIC_API_KEY && (!!process.env.ADVISOR_SECRET || await adminPasswordConfigured()), model: ADVISOR_MODEL });
 }
 
 /**
@@ -26,9 +27,14 @@ export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json({ error: 'کلید ANTHROPIC_API_KEY روی سرور (Vercel) تنظیم نشده.' }, { status: 503 });
   }
-  const secret = advisorSecret();
-  if (!secret) return NextResponse.json({ error: 'ADVISOR_SECRET (یا ADMIN_SECRET) روی سرور تنظیم نشده؛ بدون آن مشاور برای همه باز می‌ماند.' }, { status: 503 });
-  if (req.headers.get('x-advisor-secret') !== secret) return NextResponse.json({ error: 'رمز مشاور نادرست است.' }, { status: 403 });
+  const secret = process.env.ADVISOR_SECRET;
+  if (!secret && !(await adminPasswordConfigured())) {
+    return NextResponse.json({ error: 'رمز مشاور یا رمز مدیر Market تنظیم نشده است.' }, { status: 503 });
+  }
+  const supplied = req.headers.get('x-advisor-secret') ?? '';
+  if (!(secret ? matchesSecret(supplied, secret) : await verifyAdminPassword(supplied))) {
+    return NextResponse.json({ error: 'رمز مشاور نادرست است.' }, { status: 403 });
+  }
 
   let parsed;
   try {

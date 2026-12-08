@@ -43,7 +43,7 @@ const monthAgo = (n: number) => {
 };
 
 export async function GET(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
+  if (!(await isAdmin(req))) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   let storeOk = false;
   try {
     await kv.set('diag:ping', Date.now(), 60);

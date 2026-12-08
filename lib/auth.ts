@@ -1,8 +1,10 @@
-export function isAdmin(req: Request): boolean {
-  const secret = process.env.ADMIN_SECRET;
-  if (!secret) return false;
-  const u = new URL(req.url);
-  return req.headers.get('x-admin-secret') === secret || u.searchParams.get('secret') === secret;
+import { verifyAdminPassword } from '@/lib/admin-password';
+
+export async function isAdmin(req: Request): Promise<boolean> {
+  const header = req.headers.get('x-admin-secret');
+  const query = new URL(req.url).searchParams.get('secret');
+  return !!(header && await verifyAdminPassword(header)) ||
+    !!(query && query !== header && await verifyAdminPassword(query));
 }
 
 export function isCron(req: Request): boolean {

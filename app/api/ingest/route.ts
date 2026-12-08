@@ -16,7 +16,7 @@ export const maxDuration = 60;
 const SOURCES = new Set(['tgju', 'goldapi', 'nobitex', 'brsIndex', 'brsSymbols']);
 
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
+  if (!(await isAdmin(req))) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ ok: false, error: 'invalid JSON' }, { status: 400 });
 

@@ -304,7 +304,7 @@ export default function LiveView() {
               <>
                 <p className="lede">با قیمت لحظه‌ای بسته می‌شود و گزارش نهایی به تلگرام‌های ثبت‌شده ارسال می‌شود.</p>
                 <AdminActions>
-                  <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} />
+                  <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} />
                   <button className="btn run danger" disabled={busy || !secret} onClick={stop}>
                     {busy ? 'در حال بستن…' : 'پایان معامله'}
                   </button>
@@ -406,7 +406,7 @@ export default function LiveView() {
               </div>
             ) : (
               <AdminActions>
-                <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} />
+                <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} />
                 <button className="btn run" disabled={busy || !secret} onClick={start}>
                   {busy ? 'در حال شروع…' : 'شروع معامله برخط'}
                 </button>

@@ -4,13 +4,14 @@
 // very components the pages had (AlertsView, Assistant, SettingsParts), so a setting changed here is the same setting there.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarClock, Database, Mic, Percent, Smartphone, Store, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarClock, Database, LockKeyhole, Mic, Percent, Smartphone, Store, type LucideIcon } from 'lucide-react';
 import { reminderPlan, whenText } from '@/lib/finance/reminders';
 import { askOn, autoReadOn, setAskOn, setAutoRead, useSmsPlugin } from '@/lib/finance/phone-sms';
 import { MAX_REMINDER_DAYS, type FinanceData } from '@/lib/finance/model';
 import { addDays } from '@/lib/finance/calc';
 import { VOICE_SPEAK_KEY, voiceIO, type VoiceIO } from '@/lib/voice-io';
 import { useNotify } from '../NotifyProvider';
+import MarketAdminSettings from '../MarketAdminSettings';
 import { PageHead, Toggle } from '../ui';
 import { useFinance, WithBook } from '../finance/FinanceProvider';
 import { Card, fmtDateFa, Money } from '../finance/kit';
@@ -19,6 +20,7 @@ import { NotifySettings } from './AlertsView';
 import { VoicePicker, WakeSettings } from '../assistant/Assistant';
 
 const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
+  { id: 'set-market-admin', label: 'رمز مدیر Market', icon: LockKeyhole },
   { id: 'set-remind', label: 'یادآوری سررسید', icon: CalendarClock },
   { id: 'set-notify', label: 'اعلان‌ها', icon: Bell },
   { id: 'set-sms', label: 'پیامک بانکی', icon: Smartphone },
@@ -221,7 +223,7 @@ function Biz({ d }: { d: FinanceData }) {
 function Page({ d }: { d: FinanceData }) {
   return (
     <>
-      <PageHead title="تنظیمات">همه تنظیمات اپ، هر بخش جدا. همه روی همین دستگاه ذخیره می‌شوند.</PageHead>
+      <PageHead title="تنظیمات">یادآوری، اعلان‌ها، دستیار صوتی و تنظیمات مدیریت Market.</PageHead>
       <nav className="chips set-index" aria-label="بخش‌های تنظیمات">
         {SECTIONS.map((s) => (
           <button key={s.id} type="button" onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
@@ -229,6 +231,9 @@ function Page({ d }: { d: FinanceData }) {
           </button>
         ))}
       </nav>
+      <Section id="set-market-admin">
+        <Card><MarketAdminSettings /></Card>
+      </Section>
       <Section id="set-remind">
         <Reminders d={d} />
       </Section>
