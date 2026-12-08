@@ -141,11 +141,25 @@ export interface TseSymbol {
   pe: number | null;
   eps: number | null;
   maxAllowed: number | null;
+  book?: { minute: number; floor: number; bidQty: number; askQty: number; askPrice: number };
   netRealFlow: number | null; // rial, individuals buy - sell (if provided)
   sector: string | null;
 }
 
 const EXCLUDE_NAME = /صندوق|اوراق|صکوک|اجاره|مرابحه|حق\s*تقدم|تسهیلات|گواهی|اختیار|آتی|سلف|منفعت|استصناع/;
+
+// Level-one prices, quantities and the update time in BrsApi's AllSymbols schema.
+function parseBook(s: Record<string, unknown>): TseSymbol['book'] {
+  const time = typeof s.time === 'string' ? /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(s.time) : null;
+  if (!time || Number(time[1]) > 23 || Number(time[2]) > 59) return undefined;
+  const minute = Number(time[1]) * 60 + Number(time[2]);
+  const [floor, bidPrice, bidQty, askPrice, askQty] = [s.tmin, s.pd1, s.qd1, s.po1, s.qo1].map(num);
+  if (![floor, bidPrice, bidQty, askPrice, askQty].every(Number.isSafeInteger) ||
+      floor <= 0 || Math.min(bidPrice, bidQty, askPrice, askQty) < 0 ||
+      (bidQty > 0 && bidPrice < floor) || (askQty > 0 && askPrice < floor) ||
+      (bidQty > 0 && askQty > 0 && bidPrice >= askPrice)) return undefined;
+  return { minute, floor, bidQty, askQty, askPrice };
+}
 
 export function parseBrsSymbols(json: any): TseSymbol[] {
   const arr = asArray(json);
@@ -189,6 +203,7 @@ export function parseBrsSymbols(json: any): TseSymbol[] {
       mv: price(['mv', 'market_value']),
       pe: pct(['pe', 'P/E']),
       eps: pct(['eps']),
+      book: parseBook(s),
       maxAllowed: price(['tmax', 'psGelStaMax']),
       netRealFlow: flow,
       sector: String(pick(s, ['cs', 'sector', 'sector_name']) ?? '').trim() || null,

@@ -19,7 +19,7 @@ use a dedicated Market user. Redis 7 is the tested baseline.
 redis-cli ACL SETUSER market reset on ">$MARKET_REDIS_PASSWORD" \
   +select +get +set +del +sadd +srem +smembers +rpush +lrange +lrem +eval +incr \
   '~snapshot:v1' '~snapshot:v2' '~snapshot:lock' '~src:*' \
-  '~hist:daily:v1' '~hist:tse:v1' '~hist:intraday:v1' \
+  '~hist:daily:v1' '~hist:tse:v1' '~hist:tse:adjusted:v1' '~hist:intraday:v1' \
   '~hist:daily:lastWrite' '~hist:tse:lastWrite' \
   '~holdings:v1' '~diag:ping' '~advisor:calls:*' '~sim:v2:*' '~news:v1:*' \
   '~learn:params:v1' '~learn:log:v1' '~learn:days:v1' '~learn:lock' \

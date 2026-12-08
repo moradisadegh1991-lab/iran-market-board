@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { fmtInt, fmtNum, isNum } from '@/lib/num';
-import type { StockRow } from '@/lib/types';
+import { isoToJalaliLabel } from '@/lib/jalali';
+import type { StockOpportunity, StockRow } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
 import { Chips, Empty, FilterBar, PageHead, Pct, Search, Select, Toggle } from '../ui';
 
@@ -24,6 +25,61 @@ const sorter: Record<Sort, (a: StockRow, b: StockRow) => number> = {
   risk: (a, b) => val(a.riskMonth, 999) - val(b.riskMonth, 999),
   pe: (a, b) => val(a.pe && a.pe > 0 ? a.pe : null, 1e9) - val(b.pe && b.pe > 0 ? b.pe : null, 1e9),
 };
+
+function QueueScreen({ opportunities, generatedAt }: { opportunities: StockOpportunity[]; generatedAt: string }) {
+  const [query, setQuery] = useState('');
+  const [queueOnly, setQueueOnly] = useState(false);
+  const [week, setWeek] = useState('all');
+  const [low, setLow] = useState('all');
+  const queueAvailable = Date.now() - Date.parse(generatedAt) < 2 * 60_000;
+  const eligible = opportunities
+    .filter((row) => !query.trim() || row.symbol.includes(query.trim()) || row.name.includes(query.trim()))
+    .filter((row) => !queueOnly || (queueAvailable && row.sellQueue === true))
+    .filter((row) => week === 'all' || (isNum(row.weekPct) && (week === 'down' ? row.weekPct < 0 : row.weekPct > 0)))
+    .filter((row) => low === 'all' || (isNum(row.yearLowPct) && row.yearLowPct <= Number(low)))
+    .sort((a, b) => val(a.yearLowPct, Infinity) - val(b.yearLowPct, Infinity) || a.symbol.localeCompare(b.symbol, 'fa'));
+  const pct = (value: number | null) => isNum(value) ? <Pct v={value} /> : 'ناموجود';
+
+  return (
+    <section className="panel pad" aria-labelledby="queue-screen">
+      <header className="digest-head"><h2 id="queue-screen">غربال صف فروش و کف یک‌ساله</h2></header>
+      <p className="small muted">صف فروش بر اساس دفتر سفارش در ساعت بازار است. بازده هفتگی از پنج جلسه و فاصلهٔ کف از آخرین قیمت پایانی تعدیل‌شده حساب می‌شود.</p>
+      <FilterBar>
+        <Search value={query} onChange={setQuery} placeholder="جست‌وجو در غربال صف فروش" />
+        <Toggle checked={queueOnly} onChange={setQueueOnly}>فقط صف فروش</Toggle>
+        <Select label="بازده هفتگی" value={week} onChange={setWeek} options={[
+          { key: 'all', label: 'همه' }, { key: 'down', label: 'منفی' }, { key: 'up', label: 'مثبت' },
+        ]} />
+        <Select label="فاصله از کف" value={low} onChange={setLow} options={[
+          { key: 'all', label: 'همه' }, { key: '5', label: 'تا ۵٪' }, { key: '10', label: 'تا ۱۰٪' }, { key: '20', label: 'تا ۲۰٪' },
+        ]} />
+      </FilterBar>
+      {!queueAvailable || !opportunities.some((row) => row.sellQueue !== null) ? (
+        <p className="small muted">دفتر سفارش تازه در دسترس نیست.</p>
+      ) : null}
+      {!opportunities.some((row) => row.yearLowPct !== null) ? (
+        <p className="small muted">تاریخچهٔ تعدیل‌شدهٔ یک‌ساله برای نمادهای دریافتی در دسترس نیست.</p>
+      ) : null}
+      {!eligible.length ? <Empty>نمادی با این فیلترها پیدا نشد.</Empty> : (
+        <div className="table-scroll">
+          {eligible.length > 25 ? <p className="small muted">نمایش ۲۵ از {fmtInt(eligible.length)} نماد</p> : null}
+          <table className="t sticky-first">
+            <thead><tr><th scope="col">نماد</th><th scope="col">صف فروش</th><th scope="col">۵ جلسه</th><th scope="col">فاصله از کف</th><th scope="col">تاریخ پایانی</th></tr></thead>
+            <tbody>{eligible.slice(0, 25).map((row) => (
+              <tr key={row.symbol}>
+                <th scope="row" className="sym">{row.symbol}<small>{row.name}</small></th>
+                <td>{!queueAvailable || row.sellQueue === null ? 'ناموجود' : row.sellQueue ? 'دارد' : 'ندارد'}</td>
+                <td>{pct(row.weekPct)}</td>
+                <td>{pct(row.yearLowPct)}</td>
+                <td>{row.adjustedAsOf ? isoToJalaliLabel(row.adjustedAsOf) : 'ناموجود'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export default function StocksView() {
   const [q, setQ] = useState('');
@@ -49,6 +105,7 @@ export default function StocksView() {
           const tse = snap.scenarios.assets.find((a) => a.key === 'tse');
           return (
             <>
+              <QueueScreen opportunities={snap.stocks.opportunities ?? []} generatedAt={snap.generatedAt} />
               {snap.stocks.mode !== 'history' ? <p className="banner">{snap.stocks.note}</p> : null}
               {tse?.rows.m1 ? (
                 <p className="banner info">

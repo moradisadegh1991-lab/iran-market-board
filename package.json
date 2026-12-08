@@ -55,7 +55,8 @@
     "test:planning": "tsx scripts/planning-test.ts",
     "test:voiceio": "tsx scripts/voice-io-test.ts",
     "test:bot-session": "tsx scripts/bot-session-test.ts",
-    "test:assistant-planning": "tsx scripts/assistant-planning-test.ts"
+    "test:assistant-planning": "tsx scripts/assistant-planning-test.ts",
+    "test:market-analysis": "tsx scripts/market-analysis-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

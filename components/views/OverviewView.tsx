@@ -2,8 +2,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { HORIZONS, riskLevel } from '@/lib/engine/risk';
-import { fmtInt, fmtPct, fmtPrice, isNum } from '@/lib/num';
-import type { Snapshot } from '@/lib/types';
+import { fmtDateTimeFa, fmtInt, fmtPct, fmtPrice, isNum } from '@/lib/num';
+import { isoToJalaliLabel } from '@/lib/jalali';
+import type { MarketAnalysis, Snapshot } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
 import RollingNumber from '../RollingNumber';
 import Sparkline from '../Sparkline';
@@ -137,6 +138,86 @@ function GoldRoutes({ snap }: { snap: Snapshot }) {
   );
 }
 
+function MarketComparison({ analysis }: { analysis: MarketAnalysis }) {
+  const price = (value: number | null) => isNum(value) ? fmtPrice(value) : 'ناموجود';
+  const pct = (value: number | null) => isNum(value) ? <Pct v={value} /> : 'ناموجود';
+  return (
+    <section className="panel pad" aria-labelledby="metal-comparison">
+      <header className="digest-head">
+        <h2 id="metal-comparison">ارزش فلز و حباب بازار</h2>
+      </header>
+      <div className="table-scroll">
+        <table className="t sticky-first">
+          <thead>
+            <tr>
+              <th scope="col">دارایی</th><th scope="col">بازار (تومان)</th>
+              <th scope="col">ارزش فلز (تومان)</th><th scope="col">حباب</th>
+            </tr>
+          </thead>
+          <tbody>
+            {analysis.metals.map((row) => (
+              <tr key={row.key}>
+                <th scope="row"><Link href={`/charts?asset=${row.key}`}>{row.label}</Link></th>
+                <td className="num">{price(row.marketToman)}</td>
+                <td className="num">{price(row.intrinsicToman)}</td>
+                <td>{pct(row.premiumPct)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <details>
+        <summary>سهم دلار، اونس و حباب در تغییر قیمت</summary>
+        <p className="small muted">از آخرین تاریخ ثبت مشترک هر دارایی. سهم‌ها با بازده لگاریتمی محاسبه شده‌اند و جمع آن‌ها برابر بازده لگاریتمی بازار است.</p>
+        <div className="table-scroll">
+          <table className="t sticky-first">
+            <thead><tr><th scope="col">دارایی</th><th scope="col">تاریخ مبنا</th><th scope="col">دلار</th><th scope="col">اونس</th><th scope="col">حباب</th><th scope="col">بازار</th></tr></thead>
+            <tbody>{analysis.metals.map(({ key, label, drivers }) => (
+              <tr key={key}>
+                <th scope="row">{label}</th>
+                <td>{drivers ? isoToJalaliLabel(drivers.date) : 'ناموجود'}</td>
+                <td>{pct(drivers?.dollarLogPct ?? null)}</td>
+                <td>{pct(drivers?.ounceLogPct ?? null)}</td>
+                <td>{pct(drivers?.premiumLogPct ?? null)}</td>
+                <td>{pct(drivers?.marketLogPct ?? null)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
+      <p className="small muted">
+        دریافت داده: {analysis.sources.filter((source) => source.label !== 'نوبیتکس').map((source) =>
+          `${source.label} ${source.receivedAt ? fmtDateTimeFa(source.receivedAt) : 'ناموجود'}${source.receivedAt && !source.recent ? ' (قدیمی)' : ''}`
+        ).join(' · ')}
+      </p>
+    </section>
+  );
+}
+
+function CryptoPairComparison({ analysis }: { analysis: MarketAnalysis }) {
+  const source = analysis.sources.find((item) => item.label === 'نوبیتکس');
+  return (
+    <section className="panel pad" aria-labelledby="crypto-comparison">
+      <header className="digest-head"><h2 id="crypto-comparison">مقایسهٔ بازار تومانی و تتری</h2><Link href="/crypto">بازار کریپتو</Link></header>
+      <p className="small muted">معادل تومانی از قیمت جفت تتری و نرخ تتر نوبیتکس محاسبه می‌شود. اختلاف بر اساس آخرین معامله‌ها و پیش از هزینهٔ معامله است.</p>
+      <div className="table-scroll">
+        <table className="t sticky-first">
+          <thead><tr><th scope="col">دارایی</th><th scope="col">بازار (تومان)</th><th scope="col">معادل تتری (تومان)</th><th scope="col">اختلاف</th></tr></thead>
+          <tbody>{analysis.crypto.map((row) => (
+            <tr key={row.key}>
+              <th scope="row">{row.key === 'btc' ? 'بیت‌کوین' : 'اتریوم'}</th>
+              <td className="num">{isNum(row.marketToman) ? fmtPrice(row.marketToman) : 'ناموجود'}</td>
+              <td className="num">{isNum(row.referenceToman) ? fmtPrice(row.referenceToman) : 'ناموجود'}</td>
+              <td>{isNum(row.premiumPct) ? <Pct v={row.premiumPct} /> : 'ناموجود'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="small muted">دریافت از نوبیتکس: {source?.receivedAt ? fmtDateTimeFa(source.receivedAt) : 'ناموجود'}{source?.receivedAt && !source.recent ? ' (قدیمی)' : ''}</p>
+    </section>
+  );
+}
+
 function Digest({ snap }: { snap: Snapshot }) {
   const core = snap.scenarios.assets.filter((a) => a.group !== 'alt' && a.rows.m1);
   const maxAbs = Math.max(1, ...core.map((a) => Math.max(-a.rows.m1!.worstPct, a.rows.m1!.bestPct)));
@@ -172,7 +253,9 @@ function Digest({ snap }: { snap: Snapshot }) {
         </ul>
       </section>
 
+      {snap.live.analysis ? <MarketComparison analysis={snap.live.analysis} /> : null}
       <GoldRoutes snap={snap} />
+      {snap.live.analysis ? <CryptoPairComparison analysis={snap.live.analysis} /> : null}
 
       <section className="panel pad">
         <header className="digest-head">
