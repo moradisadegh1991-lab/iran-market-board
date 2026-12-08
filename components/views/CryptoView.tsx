@@ -26,7 +26,7 @@ export default function CryptoView() {
   const [tab, setTab] = useState<'coins' | 'memes'>('coins');
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<Sort>('score');
-  const [onlyNobitex, setOnlyNobitex] = useState(false);
+  const [onlyLocal, setOnlyLocal] = useState(false);
   const [limit, setLimit] = useState<'10' | '25'>('10');
 
   return (
@@ -35,11 +35,11 @@ export default function CryptoView() {
       <WithSnapshot>
         {(snap) => {
           const all = tab === 'coins' ? snap.crypto.coins : snap.crypto.memes;
-          const hasNobitex = all.some((c) => c.onNobitex !== null);
+          const hasLocal = all.some((c) => c.onNobitex != null || c.onWallex != null);
           const term = q.trim().toLowerCase();
           const rows = all
             .filter((c) => !term || c.symbol.toLowerCase().includes(term) || c.name.toLowerCase().includes(term))
-            .filter((c) => !onlyNobitex || c.onNobitex)
+            .filter((c) => !onlyLocal || c.onNobitex || c.onWallex)
             .sort(sorter[sort])
             .slice(0, Number(limit));
           return (
@@ -49,9 +49,9 @@ export default function CryptoView() {
                 <Search value={q} onChange={setQ} placeholder="جست‌وجوی نماد یا نام" />
                 <Select label="مرتب‌سازی" value={sort} onChange={setSort} options={SORTS} />
                 <Chips label="تعداد" value={limit} onChange={setLimit} options={[{ key: '10', label: '۱۰ ردیف' }, { key: '25', label: '۲۵ ردیف' }]} />
-                {hasNobitex ? (
-                  <Toggle checked={onlyNobitex} onChange={setOnlyNobitex}>
-                    فقط قابل معامله در نوبیتکس
+                {hasLocal ? (
+                  <Toggle checked={onlyLocal} onChange={setOnlyLocal}>
+                    فقط دارای بازار تومانی
                   </Toggle>
                 ) : null}
               </FilterBar>
@@ -82,6 +82,7 @@ export default function CryptoView() {
                               {c.name}، {fmtCompactUsd(c.mcap)}
                             </small>
                             {c.onNobitex ? <span className="badge">نوبیتکس</span> : null}
+                            {c.onWallex ? <span className="badge">والکس</span> : null}
                           </th>
                           <td className="num">{fmtPrice(c.price)}</td>
                           <td><Pct v={c.m24} /></td>

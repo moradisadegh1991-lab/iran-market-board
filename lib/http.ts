@@ -14,12 +14,12 @@ export async function fetchJson<T = any>(
         signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
         cache: 'no-store',
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 160)}`);
       try {
         return JSON.parse(text) as T;
       } catch {
-        throw new Error(`Non-JSON response: ${text.slice(0, 160)}`);
+        throw new Error('Non-JSON response');
       }
     } catch (e) {
       lastErr = e;

@@ -53,7 +53,7 @@ function isExcluded(c: CgCoin): boolean {
   return false;
 }
 
-function rank(feats: Feat[], meme: boolean, tradable: Set<string> | null, take = 25): CryptoRow[] {
+function rank(feats: Feat[], meme: boolean, tradable: Set<string> | null, wallex: Set<string> | null, take = 25): CryptoRow[] {
   if (!feats.length) return [];
   const R = (f: (x: Feat) => number | null) => pctRank(feats.map((x) => f(x) ?? NaN));
   const rTrend = R((x) => x.trend), rM7 = R((x) => x.m7), rM30 = R((x) => x.m30);
@@ -96,6 +96,7 @@ function rank(feats: Feat[], meme: boolean, tradable: Set<string> | null, take =
         reasons: reasons.slice(0, 3),
         spark: f.spark,
         onNobitex: tradable ? tradable.has(f.c.symbol.toLowerCase()) : null,
+        onWallex: wallex ? wallex.has(f.c.symbol.toLowerCase()) : null,
       } satisfies CryptoRow;
     })
     .sort((a, b) => b.score - a.score)
@@ -114,7 +115,7 @@ function uniqBySymbol(list: CgCoin[]): CgCoin[] {
   return [...best.values()];
 }
 
-export function screenCrypto(markets: CgCoin[] | null, memes: CgCoin[] | null, tradable: Set<string> | null) {
+export function screenCrypto(markets: CgCoin[] | null, memes: CgCoin[] | null, tradable: Set<string> | null, wallex: Set<string> | null = null) {
   const memeIds = new Set((memes ?? []).map((m) => m.id));
   const memeSyms = new Set((memes ?? []).map((m) => m.symbol.toLowerCase()));
   const coins = uniqBySymbol(markets ?? [])
@@ -125,7 +126,7 @@ export function screenCrypto(markets: CgCoin[] | null, memes: CgCoin[] | null, t
     .filter((c) => !isExcluded(c) && c.market_cap >= 20e6 && c.total_volume >= 2e6)
     .map(features)
     .filter((x): x is Feat => !!x);
-  return { coins: rank(coins, false, tradable), memes: rank(memeFeats, true, tradable) };
+  return { coins: rank(coins, false, tradable, wallex), memes: rank(memeFeats, true, tradable, wallex) };
 }
 
 /** candidate symbols to check on Nobitex before final ranking (cheap superset) */

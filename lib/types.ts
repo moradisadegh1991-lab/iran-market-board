@@ -5,6 +5,9 @@ export type Profile = 'conservative' | 'balanced' | 'aggressive';
 export type PortfolioHorizon = 'm1' | 'm3' | 'm6' | 'y1';
 
 export interface SourceStatus {
+  hasData?: boolean;
+  dataAsOf?: string | null;
+  provider?: string;
   name: string;
   label: string;
   ok: boolean;
@@ -43,6 +46,7 @@ export interface GoldRoute {
 }
 
 export interface MarketAnalysis {
+  cryptoVenue?: string;
   sources: { label: string; receivedAt: string | null; recent: boolean }[];
   metals: {
     key: 'coin' | 'nim' | 'rob' | 'g18' | 'silver';
@@ -157,6 +161,7 @@ export interface CryptoRow {
   reasons: string[];
   spark: number[];
   onNobitex: boolean | null;
+  onWallex?: boolean | null;
 }
 
 export interface StockOpportunity {

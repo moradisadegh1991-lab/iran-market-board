@@ -2,6 +2,8 @@
 // Fallback chains mean one blocked source (e.g. Nobitex from Vercel) no longer leaves an asset with "1 day of data".
 import { cachedSource } from '@/lib/sources/cache';
 import { fetchCgDaily } from '@/lib/sources/coingecko';
+import { tehranDate } from '@/lib/num';
+import { fetchWallexTetherHistory } from '@/lib/sources/wallex';
 import { fetchNobitexDaily } from '@/lib/sources/nobitex';
 import { TGJU_SLUGS, fetchTgjuHistory, fetchTseIndexHistory, pairsFromDated, type DatedPairs } from '@/lib/sources/history';
 import { dailyMap, loadDaily, pairsToMap, productMap, spliceSeries, type DailyStore } from '@/lib/history';
@@ -29,11 +31,12 @@ export interface SeriesInputs {
     tseIdx: Map<string, number>;
   };
   tseVia: string | null;
+  usdtVia?: string | null;
   statuses: SourceStatus[];
 }
 
 export async function loadSeriesInputs(daily?: DailyStore): Promise<SeriesInputs> {
-  const [usd, coin, nim, rob, g18, ons, silver, silverOns, udf, paxg, btc, eth, tse, store] = await Promise.all([
+  const [usd, coin, nim, rob, g18, ons, silver, silverOns, udf, wallex, tgjuUsdt, paxg, btc, eth, tse, store] = await Promise.all([
     cachedSource<DatedPairs>('tgjuHistUsd', H12, () => fetchTgjuHistory(TGJU_SLUGS.usd), D10),
     cachedSource<DatedPairs>('tgjuHistCoin', H12, () => fetchTgjuHistory(TGJU_SLUGS.coin), D10),
     cachedSource<DatedPairs>('tgjuHistNim', H12, () => fetchTgjuHistory(TGJU_SLUGS.nim), D10),
@@ -43,37 +46,76 @@ export async function loadSeriesInputs(daily?: DailyStore): Promise<SeriesInputs
     cachedSource<DatedPairs>('tgjuHistSilver', H12, () => fetchTgjuHistory(TGJU_SLUGS.silver), D10),
     cachedSource<DatedPairs>('tgjuHistSilverOns', H12, () => fetchTgjuHistory(TGJU_SLUGS.silverOns), D10),
     cachedSource<[number, number][]>('histUsdt', H12, () => fetchNobitexDaily('USDTIRT'), D10),
+    cachedSource<[number, number][]>('histWallexUsdt', H12, fetchWallexTetherHistory, D10),
+    cachedSource<DatedPairs>('tgjuHistUsdt', H12, () => fetchTgjuHistory(TGJU_SLUGS.usdt), D10),
     cachedSource<[number, number][]>('histPaxg', H12, () => fetchCgDaily('pax-gold'), D10),
     cachedSource<[number, number][]>('histBtc', H12, () => fetchCgDaily('bitcoin'), D10),
     cachedSource<[number, number][]>('histEth', H12, () => fetchCgDaily('ethereum'), D10),
-    cachedSource<{ pairs: DatedPairs; via: string }>('tseIndexHist', H12, fetchTseIndexHistory, D10),
+    cachedSource('tseIndexHist', H12, fetchTseIndexHistory, D10,
+      (cached, received) => (cached.pairs.at(-1)?.[0] ?? '') > (received.pairs.at(-1)?.[0] ?? '')),
     daily ? Promise.resolve(daily) : loadDaily(),
   ]);
+  const lastDate = (map: Map<string, number>) => [...map.keys()].sort().at(-1) ?? null;
+  const today = Date.parse(tehranDate());
+  const historyStatus = (status: SourceStatus, map: Map<string, number>, provider?: string | null): SourceStatus => {
+    const dataAsOf = lastDate(map);
+    return { ...status, provider: provider ?? undefined, dataAsOf, stale: status.stale ||
+      (!!dataAsOf && today - Date.parse(dataAsOf) > 7 * 86_400_000) };
+  };
+  const tetherSources = [
+    { map: pairsToMap(udf.data), label: 'نوبیتکس', status: udf.status },
+    { map: pairsToMap(wallex.data), label: 'والکس', status: wallex.status },
+    { map: pairsFromDated(tgjuUsdt.data), label: 'TGJU', status: tgjuUsdt.status },
+  ];
+  const tether = selectTetherHistory(tetherSources, today);
+  const maps = {
+    tgjuUsd: pairsFromDated(usd.data),
+    tgjuCoin: pairsFromDated(coin.data),
+    tgjuNim: pairsFromDated(nim.data),
+    tgjuRob: pairsFromDated(rob.data),
+    tgjuG18: pairsFromDated(g18.data),
+    tgjuOns: pairsFromDated(ons.data),
+    tgjuSilver: pairsFromDated(silver.data),
+    tgjuSilverOns: pairsFromDated(silverOns.data),
+    usdtUdf: tether?.map ?? new Map<string, number>(),
+    paxg: pairsToMap(paxg.data),
+    btc: pairsToMap(btc.data),
+    eth: pairsToMap(eth.data),
+    tseIdx: pairsFromDated(tse.data?.pairs),
+  };
   return {
-    daily: store,
-    maps: {
-      tgjuUsd: pairsFromDated(usd.data),
-      tgjuCoin: pairsFromDated(coin.data),
-      tgjuNim: pairsFromDated(nim.data),
-      tgjuRob: pairsFromDated(rob.data),
-      tgjuG18: pairsFromDated(g18.data),
-      tgjuOns: pairsFromDated(ons.data),
-      tgjuSilver: pairsFromDated(silver.data),
-      tgjuSilverOns: pairsFromDated(silverOns.data),
-      usdtUdf: pairsToMap(udf.data),
-      paxg: pairsToMap(paxg.data),
-      btc: pairsToMap(btc.data),
-      eth: pairsToMap(eth.data),
-      tseIdx: pairsFromDated(tse.data?.pairs),
-    },
+    daily: store, maps,
     tseVia: tse.data?.via ?? null,
-    statuses: [usd, coin, nim, rob, g18, ons, silver, silverOns, udf, paxg, btc, eth, tse].map((r) => r.status),
+    usdtVia: tether?.label ?? null,
+    statuses: [
+      historyStatus(usd.status, maps.tgjuUsd),
+      historyStatus(coin.status, maps.tgjuCoin),
+      historyStatus(nim.status, maps.tgjuNim),
+      historyStatus(rob.status, maps.tgjuRob),
+      historyStatus(g18.status, maps.tgjuG18),
+      historyStatus(ons.status, maps.tgjuOns),
+      historyStatus(silver.status, maps.tgjuSilver),
+      historyStatus(silverOns.status, maps.tgjuSilverOns),
+      ...tetherSources.map((r) => historyStatus(r.status, r.map)),
+      historyStatus(paxg.status, maps.paxg),
+      historyStatus(btc.status, maps.btc),
+      historyStatus(eth.status, maps.eth),
+      historyStatus(tse.status, maps.tseIdx, tse.data?.via),
+    ],
   };
 }
 
 interface Candidate {
   map: Map<string, number>;
   label: string;
+}
+
+export function selectTetherHistory<T extends Candidate>(sources: T[], today: number): T | undefined {
+  const usable = sources.filter(({ map }) => map.size >= MIN_USEFUL).map((source) => ({
+    source, last: Date.parse([...source.map.keys()].sort().at(-1) ?? ''),
+  })).filter(({ last }) => Number.isFinite(last) && last <= today);
+  return (usable.find(({ last }) => today - last <= 2 * 86_400_000)
+    ?? usable.sort((a, b) => b.last - a.last)[0])?.source;
 }
 
 const first = (cands: Candidate[]): Candidate => cands.find((c) => c.map.size >= MIN_USEFUL) ?? { map: new Map(), label: '' };
@@ -90,7 +132,7 @@ export function buildSeries(inp: SeriesInputs, key: RiskAssetKey): AssetSeries {
   const own = (k: AssetKey) => dailyMap(inp.daily, k);
   const usdLong = first([
     { map: m.tgjuUsd, label: 'TGJU' },
-    { map: m.usdtUdf, label: 'تتر نوبیتکس' },
+    { map: m.usdtUdf, label: `تتر ${inp.usdtVia ?? 'نوبیتکس'}` },
   ]);
   const goldIrr = first([
     { map: productMap(m.paxg, m.tgjuUsd), label: 'PAXG × دلار TGJU' },
@@ -108,10 +150,10 @@ export function buildSeries(inp: SeriesInputs, key: RiskAssetKey): AssetSeries {
     case 'usdt':
       actual = own('usdt');
       proxy = first([
-        { map: m.usdtUdf, label: 'نوبیتکس' },
+        { map: m.usdtUdf, label: inp.usdtVia ?? 'نوبیتکس' },
         { map: m.tgjuUsd, label: 'دلار TGJU' },
       ]);
-      reconstructed = proxy.label !== 'نوبیتکس';
+      reconstructed = proxy.map === m.tgjuUsd;
       break;
     case 'g18':
       actual = own('g18');

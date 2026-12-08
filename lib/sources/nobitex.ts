@@ -3,8 +3,11 @@ import { num, isNum } from '@/lib/num';
 
 const BASE = 'https://api.nobitex.ir';
 
-export const fetchNobitexStats = () =>
-  fetchJson(`${BASE}/market/stats?srcCurrency=usdt,btc,eth&dstCurrency=rls,usdt`, { timeoutMs: 12_000 });
+export async function fetchNobitexStats() {
+  const json = await fetchJson(`${BASE}/market/stats?srcCurrency=usdt,btc,eth&dstCurrency=rls,usdt`, { timeoutMs: 7000, retries: 0 });
+  if (!Object.values(parseNobitex(json)).some(Boolean)) throw new Error('Nobitex: no valid market stats');
+  return json;
+}
 
 export function parseNobitex(json: any) {
   const s = json?.stats ?? {};
@@ -26,8 +29,9 @@ export function parseNobitex(json: any) {
 export async function fetchNobitexTradable(symbols: string[]): Promise<string[]> {
   const list = [...new Set(symbols.map((s) => s.toLowerCase()).filter((s) => /^[a-z0-9]+$/.test(s)))].slice(0, 80);
   if (!list.length) return [];
-  const json = await fetchJson(`${BASE}/market/stats?srcCurrency=${list.join(',')}&dstCurrency=rls`, { timeoutMs: 12_000 });
-  const stats = json?.stats ?? {};
+  const json = await fetchJson(`${BASE}/market/stats?srcCurrency=${list.join(',')}&dstCurrency=rls`, { timeoutMs: 7000, retries: 0 });
+  if (!json?.stats || !Object.keys(json.stats).length) throw new Error('Nobitex: no market listings');
+  const stats = json.stats;
   return Object.entries(stats)
     .filter(([, v]: [string, any]) => v && !v.isClosed && isNum(num(v.latest)))
     .map(([k]) => k.split('-')[0]);
@@ -38,8 +42,11 @@ export async function fetchNobitexDaily(symbol: string, days = 420): Promise<[nu
   const to = Math.floor(Date.now() / 1000);
   const from = to - days * 86400;
   const json = await fetchJson(`${BASE}/market/udf/history?symbol=${symbol}&resolution=D&from=${from}&to=${to}`, {
-    timeoutMs: 15_000,
+    timeoutMs: 8500, retries: 0,
   });
-  if (json?.s !== 'ok' || !Array.isArray(json.t)) throw new Error(`UDF ${symbol}: ${json?.s ?? 'bad response'}`);
-  return json.t.map((t: number, i: number) => [t * 1000, num(json.c[i])] as [number, number]).filter(([, c]: [number, number]) => isNum(c) && c > 0);
+  if (json?.s !== 'ok' || !Array.isArray(json.t) || !Array.isArray(json.c) || json.t.length !== json.c.length) throw new Error(`UDF ${symbol}: ${json?.s ?? 'bad response'}`);
+  const points = json.t.map((t: number, i: number) => [num(t) * 1000, num(json.c[i])] as [number, number])
+    .filter(([ms, c]: [number, number]) => isNum(ms) && ms > 0 && ms <= to * 1000 && isNum(c) && c > 0);
+  if (!points.length) throw new Error('Nobitex: empty price history');
+  return points;
 }

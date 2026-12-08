@@ -1,12 +1,80 @@
 'use client';
+import { sourceBadge, sourceErrorSummary } from '@/lib/sources/status';
+import { isoToJalaliLabel } from '@/lib/jalali';
 import { api } from '@/lib/api';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { fmtInt } from '@/lib/num';
-import { WithSnapshot } from '../SnapshotProvider';
+import { useSnapshot, WithSnapshot } from '../SnapshotProvider';
 import { AdminActions, PageHead } from '../ui';
 import BotControlCenter from '../BotControlCenter';
 
 const age = (s: number | null) => (s === null ? 'هرگز' : s < 90 ? 'همین حالا' : s < 3600 ? `${fmtInt(s / 60)} دقیقه پیش` : s < 86400 ? `${fmtInt(s / 3600)} ساعت پیش` : `${fmtInt(s / 86400)} روز پیش`);
+
+const brsErrors: Record<string, string> = {
+  forbidden: 'رمز مدیر معتبر نیست.',
+  invalid_key: 'کلید API را از پنل BrsApi کپی کنید.',
+  symbols_unavailable: 'BrsApi دادهٔ نمادها را نداد. کلید، دسترسی بستهٔ بورس یا اتصال سرور را بررسی کنید.',
+  storage_unavailable: 'ذخیرهٔ پایدار روی Redis در دسترس نیست. دوباره تلاش کنید.',
+};
+
+function BrsSettings() {
+  const { refresh } = useSnapshot();
+  const [key, setKey] = useState('');
+  const [admin, setAdmin] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setStatus('');
+    try {
+      const response = await fetch('/api/sources/brs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': admin },
+        body: JSON.stringify({ key: key.trim() }),
+        cache: 'no-store',
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setStatus(brsErrors[result.error] ?? 'ذخیرهٔ کلید انجام نشد.');
+        return;
+      }
+      setKey('');
+      setAdmin('');
+      setStatus(`کلید ذخیره شد. ${fmtInt(result.symbolCount)} نماد دریافت شد.${result.hasIndex ? ' شاخص کل هم در دسترس است.' : ' شاخص کل از این کلید پاسخ نداد.'}`);
+      void refresh();
+    } catch {
+      setStatus('ارتباط با Market برقرار نشد. دوباره تلاش کنید.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel pad" aria-labelledby="brs-settings">
+      <header className="digest-head">
+        <h2 id="brs-settings">کلید دادهٔ بورس</h2>
+        <a href="https://brsapi.ir/tsetmc-exchange-free-bourse-api-key-request/" target="_blank" rel="noreferrer">دریافت کلید BrsApi</a>
+      </header>
+      <p className="small muted">کلید بستهٔ بورس تهران برای دریافت تابلوی نمادها و سفارش‌های خرید و فروش استفاده می‌شود.</p>
+      <AdminActions>
+        <form className="field" onSubmit={save} autoComplete="off">
+          <label htmlFor="brs-provider-key">کلید API از BrsApi</label>
+          <input id="brs-provider-key" type="password" dir="ltr" autoComplete="off"
+            value={key} onChange={(event) => setKey(event.target.value)} required maxLength={256} />
+          <label htmlFor="brs-market-admin">رمز مدیر Market</label>
+          <input id="brs-market-admin" type="password" dir="ltr" autoComplete="off"
+            value={admin} onChange={(event) => setAdmin(event.target.value)} required />
+          <button type="submit" className="btn" disabled={busy || !key.trim() || !admin}>
+            {busy ? 'در حال بررسی اتصال…' : 'آزمایش و ذخیرهٔ کلید'}
+          </button>
+        </form>
+      </AdminActions>
+      {status ? <p className="small" role="status">{status}</p> : null}
+    </section>
+  );
+}
 
 export default function BotView({ botUsername }: { botUsername: string }) {
   const [secret, setSecret] = useState('');
@@ -61,11 +129,13 @@ export default function BotView({ botUsername }: { botUsername: string }) {
         </section>
       </div>
 
+      <BrsSettings />
+
       <WithSnapshot>
         {(snap) => (
           <section className="panel table-scroll" style={{ marginTop: 20 }}>
             <table className="t">
-              <caption>وضعیت منابع داده (برای بررسی کامل: <code>/api/diag?secret=…</code>)</caption>
+              <caption>وضعیت منابع داده</caption>
               <thead>
                 <tr>
                   <th scope="col">منبع</th>
@@ -75,19 +145,26 @@ export default function BotView({ botUsername }: { botUsername: string }) {
                 </tr>
               </thead>
               <tbody>
-                {snap.sources.map((s) => (
-                  <tr key={s.name}>
-                    <th scope="row" className="sym">{s.label}</th>
-                    <td>
-                      <span className={`state-pill ${!s.ok && s.ageSec === null ? 'bad' : s.stale || !s.ok ? 'warn' : 'ok'}`}>
-                        {!s.ok && s.ageSec === null ? 'در دسترس نیست' : !s.ok ? 'داده قدیمی' : s.stale ? 'کمی قدیمی' : 'فعال'}
-                      </span>
-                      {s.via === 'ingest' ? <small className="muted"> ارسال از ایران</small> : null}
-                    </td>
-                    <td className="num">{age(s.ageSec)}</td>
-                    <td className="reasons ltr-text">{s.error ?? ''}</td>
-                  </tr>
-                ))}
+                {snap.sources.map((s) => {
+                  const badge = sourceBadge(s);
+                  return (
+                    <tr key={s.name}>
+                      <th scope="row" className="sym">
+                        {s.label}
+                        {s.provider ? <small>{s.provider}</small> : null}
+                      </th>
+                      <td>
+                        <span className={`state-pill ${badge.tone}`}>{badge.label}</span>
+                        {s.via === 'ingest' ? <small className="muted"> ارسال از ایران</small> : null}
+                      </td>
+                      <td className="num">
+                        {age(s.ageSec)}
+                        {s.dataAsOf ? <div className="muted small">آخرین رکورد {isoToJalaliLabel(s.dataAsOf)}</div> : null}
+                      </td>
+                      <td className="reasons">{sourceErrorSummary(s.error) ?? ''}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>

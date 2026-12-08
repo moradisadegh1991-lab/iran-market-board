@@ -1,25 +1,25 @@
 import { fetchJson } from '@/lib/http';
 import { num, isNum, normSymbol, pick } from '@/lib/num';
 
-const base = () => (process.env.BRSAPI_BASE || 'https://Api.BrsApi.ir').replace(/\/$/, '');
-const key = () => {
-  const k = process.env.BRSAPI_KEY;
-  if (!k) throw new Error('BRSAPI_KEY is not set');
-  return k;
-};
+import { resolveBrsCredential } from './brs-credential';
 
-export const fetchBrsIndex = () =>
-  fetchJson(`${base()}/Tsetmc/Index.php?key=${key()}&type=1`, { timeoutMs: 15_000 });
+async function fetchBrs(path: string, params: URLSearchParams, timeoutMs: number, suppliedKey?: string) {
+  const base = (process.env.BRSAPI_BASE || 'https://Api.BrsApi.ir').replace(/\/$/, '');
+  const url = new URL(base + path);
+  params.set('key', suppliedKey ?? await resolveBrsCredential());
+  url.search = params.toString();
+  return fetchJson(url.toString(), { timeoutMs, retries: suppliedKey ? 0 : 1 });
+}
 
-export const fetchBrsSymbols = () =>
-  fetchJson(
-    `${base()}/Tsetmc/AllSymbols.php?key=${key()}${process.env.BRSAPI_SYMBOLS_QUERY ? `&${process.env.BRSAPI_SYMBOLS_QUERY}` : ''}`,
-    { timeoutMs: 25_000 },
-  );
+export const fetchBrsIndex = (key?: string) =>
+  fetchBrs('/Tsetmc/Index.php', new URLSearchParams({ type: '1' }), 15_000, key);
 
-/** Free "Gold_Currency" feed (package Market_CGCC) — includes a cryptocurrency block with Tether.
- *  Used only as a fallback for USDT/IRT when Nobitex is unreachable (e.g. blocked from Vercel's IP). */
-export const fetchBrsGoldCurrency = () => fetchJson(`${base()}/Market/Gold_Currency.php?key=${key()}`, { timeoutMs: 15_000 });
+export const fetchBrsSymbols = (key?: string) =>
+  fetchBrs('/Tsetmc/AllSymbols.php', new URLSearchParams(process.env.BRSAPI_SYMBOLS_QUERY), key ? 15_000 : 25_000, key);
+
+/** Free Market_CGCC feed, including the USDT quote. */
+export const fetchBrsGoldCurrency = () =>
+  fetchBrs('/Market/Gold_Currency.php', new URLSearchParams(), 15_000);
 
 export interface BrsMarketItem {
   symbol: string;

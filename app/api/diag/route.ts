@@ -4,9 +4,10 @@ import { isAdmin } from '@/lib/auth';
 import { storeMode, kv } from '@/lib/store';
 import { errMsg, fetchJson } from '@/lib/http';
 import { fetchTgju, findLikelyKeys, parseTgju } from '@/lib/sources/tgju';
-import { fetchGoldApi, parseGoldApi } from '@/lib/sources/goldapi';
+import { fetchGoldApi, fetchSilverOunce, parseGoldApi } from '@/lib/sources/goldapi';
 import { fetchNobitexDaily, fetchNobitexStats, parseNobitex } from '@/lib/sources/nobitex';
 import { fetchBrsIndex, fetchBrsSymbols, fetchBrsGoldCurrency, parseBrsIndex, parseBrsMarketBook, parseBrsSymbols, parseBrsTetherRial } from '@/lib/sources/brsapi';
+import { fetchWallexMarkets, fetchWallexTetherHistory } from '@/lib/sources/wallex';
 import { fetchCgMarkets } from '@/lib/sources/coingecko';
 import { fetchGdeltNews, fetchGoogleNews } from '@/lib/sources/news';
 import { TGJU_SLUGS, fetchTgjuHistory, fetchTseIndexHistory } from '@/lib/sources/history';
@@ -61,6 +62,10 @@ export async function GET(req: Request) {
         : null;
     }),
     probe('goldapi', fetchGoldApi, parseGoldApi),
+    probe('goldapiSilver', fetchSilverOunce, (r) => r),
+    probe('wallex', fetchWallexMarkets, (r) => ({ markets: r.tradable.length, usdt: r.usdtRls })),
+    probe('histWallexUsdt', () => fetchWallexTetherHistory(10), (r) => ({ days: r.length, last: r.at(-1) })),
+    probe('tgjuHistUsdt', () => fetchTgjuHistory(TGJU_SLUGS.usdt), (r) => ({ days: r.length, last: r.at(-1) })),
     probe('nobitex', fetchNobitexStats, (j) => {
       const p = parseNobitex(j);
       return p.usdtRls ? p : null;
@@ -78,7 +83,7 @@ export async function GET(req: Request) {
       const items = parseBrsMarketBook(j);
       return items.length ? { count: items.length, symbols: items.map((i) => i.symbol).slice(0, 40), units: [...new Set(items.map((i) => i.unit))], sample: items.slice(0, 3) } : null;
     }),
-    // long daily history used when Nobitex is blocked: dollar/coin/18k from TGJU, TEDPIX from TSETMC or BrsApi
+    // long daily history used when Nobitex is blocked: dollar/coin/18k from TGJU, TEDPIX from TSETMC or TGJU
     probe('tgjuHistUsd', () => fetchTgjuHistory(TGJU_SLUGS.usd), (p: any) => (Array.isArray(p) && p.length ? { days: p.length, first: p[0], last: p[p.length - 1] } : null)),
     probe('tgjuHistCoin', () => fetchTgjuHistory(TGJU_SLUGS.coin), (p: any) => (Array.isArray(p) && p.length ? { days: p.length, last: p[p.length - 1] } : null)),
     probe('tseIndexHist', fetchTseIndexHistory, (r: any) => (r?.pairs?.length ? { via: r.via, days: r.pairs.length, last: r.pairs[r.pairs.length - 1] } : null)),

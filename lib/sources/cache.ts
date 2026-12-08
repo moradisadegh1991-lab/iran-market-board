@@ -1,6 +1,7 @@
 // Per-source cache: fresh data within TTL, last-good data on failure, ingest support for geo-blocked sources.
 import { cacheKv, kv } from '@/lib/store';
 import { errMsg } from '@/lib/http';
+import { sourceErrorSummary } from './status';
 import type { SourceStatus } from '@/lib/types';
 
 export interface CachedEntry<T> {
@@ -14,7 +15,11 @@ export interface CachedEntry<T> {
 
 export const SOURCE_LABELS: Record<string, string> = {
   tgju: 'TGJU (طلا، سکه، دلار)',
-  goldapi: 'Gold API (انس جهانی)',
+  goldapi: 'Gold API (اونس طلا)',
+  goldapiSilver: 'Gold API (اونس نقره)',
+  wallex: 'والکس (بازارهای تومانی و تتری)',
+  histWallexUsdt: 'تاریخچهٔ تتر/تومان (والکس)',
+  tgjuHistUsdt: 'تاریخچهٔ تتر/ریال (TGJU)',
   nobitex: 'نوبیتکس (تتر، BTC)',
   brsIndex: 'BrsApi (شاخص کل)',
   brsSymbols: 'BrsApi (نمادها)',
@@ -28,6 +33,10 @@ export const SOURCE_LABELS: Record<string, string> = {
   histUsdt: 'تاریخچه تتر/ریال (نوبیتکس)',
   tgjuHistUsd: 'تاریخچه دلار (TGJU)',
   tgjuHistCoin: 'تاریخچه سکه (TGJU)',
+  tgjuHistNim: 'تاریخچه نیم‌سکه (TGJU)',
+  tgjuHistRob: 'تاریخچه ربع‌سکه (TGJU)',
+  tgjuHistSilver: 'تاریخچه نقرهٔ ایران (TGJU)',
+  tgjuHistSilverOns: 'تاریخچه اونس نقره (TGJU)',
   tgjuHistG18: 'تاریخچه طلای ۱۸ (TGJU)',
   tgjuHistOns: 'تاریخچه انس (TGJU)',
   tseIndexHist: 'تاریخچه شاخص کل بورس',
@@ -64,26 +73,29 @@ export async function cachedSource<T>(
   ttlSec: number,
   fetcher: () => Promise<T>,
   maxStaleSec = 24 * 3600,
+  preferCached?: (cached: T, received: T) => boolean,
 ): Promise<{ data: T | null; status: SourceStatus }> {
   const now = Date.now();
   const prev = (l1.get(name) as CachedEntry<T> | undefined) ?? (await cacheKv.get<CachedEntry<T>>(srcKey(name)));
   if (prev && !l1.has(name)) l1.set(name, prev);
   const label = SOURCE_LABELS[name] ?? name;
 
-  const statusOf = (e: CachedEntry<T> | null, stale: boolean): SourceStatus => ({
-    name,
-    label,
-    ok: !!e?.ok,
-    stale,
-    ageSec: e?.lastOkAt ? Math.round((now - e.lastOkAt) / 1000) : null,
-    via: e ? e.via : 'none',
-    error: e?.error,
-  });
-
   const usable = (e: CachedEntry<T> | null) => !!e?.data && !!e.lastOkAt && now - e.lastOkAt < maxStaleSec * 1000;
 
+  const statusOf = (e: CachedEntry<T> | null, stale: boolean): SourceStatus => ({
+    name, label,
+    ok: !!e?.ok && usable(e),
+    hasData: usable(e),
+    stale: stale || !e?.ok || !usable(e),
+    ageSec: e?.lastOkAt != null ? Math.max(0, Math.round((now - e.lastOkAt) / 1000)) : null,
+    via: e ? e.via : 'none',
+    error: sourceErrorSummary(e?.error),
+  });
+
+  // Recover long-history feeds soon after a failed request, while preserving the success TTL.
+  const retrySec = prev?.ok === false && ttlSec >= 12 * 3600 ? 1800 : ttlSec;
   // fresh cache (or ingest-only source): no network
-  if (prev && (now - prev.at < ttlSec * 1000 || ingestOnly.has(name))) {
+  if (prev && (now - prev.at < retrySec * 1000 || ingestOnly.has(name))) {
     const stale = !prev.lastOkAt || now - prev.lastOkAt > Math.max(ttlSec * 3, 300) * 1000;
     return { data: usable(prev) ? prev.data : null, status: statusOf(prev, stale) };
   }
@@ -91,6 +103,9 @@ export async function cachedSource<T>(
 
   try {
     const data = await fetcher();
+    if (prev?.data != null && usable(prev) && preferCached?.(prev.data, data)) {
+      throw new Error('Provider returned older data');
+    }
     const entry: CachedEntry<T> = { at: now, lastOkAt: now, data, ok: true, via: 'fetch' };
     await remember(name, ttlSec, entry, prev);
     return { data, status: statusOf(entry, false) };
@@ -101,17 +116,19 @@ export async function cachedSource<T>(
       data: prev?.data ?? null,
       ok: false,
       via: prev?.via ?? 'fetch',
-      error: errMsg(e).slice(0, 200),
+      error: sourceErrorSummary(errMsg(e)),
     };
     await remember(name, ttlSec, entry, prev);
     return { data: usable(entry) ? entry.data : null, status: statusOf(entry, true) };
   }
 }
 
-export async function ingestSource(name: string, data: unknown): Promise<void> {
+export async function publishSource(name: string, data: unknown, via: CachedEntry<unknown>['via']): Promise<void> {
   const now = Date.now();
-  const entry: CachedEntry<unknown> = { at: now, lastOkAt: now, data, ok: true, via: 'ingest' };
+  const entry: CachedEntry<unknown> = { at: now, lastOkAt: now, data, ok: true, via };
+  await kv.set(srcKey(name), entry, 7 * 24 * 3600);
   l1.set(name, entry);
   synced.set(name, now);
-  await kv.set(srcKey(name), entry, 7 * 24 * 3600);
 }
+
+export const ingestSource = (name: string, data: unknown) => publishSource(name, data, 'ingest');
