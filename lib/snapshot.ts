@@ -1,6 +1,7 @@
 import { cacheKv, storeMode } from '@/lib/store';
 import { errMsg } from '@/lib/http';
 import { clamp, fmtInt, fmtNum, fmtPct, fmtPrice, isNum, isTseSessionOpen, isTseTradingDay, rialToToman, tehranDate } from '@/lib/num';
+import { buildMarketAnalysis, isRecentSource, metalValue, METALS, premiumPct, selectGoldOunce } from '@/lib/engine/market-analysis';
 import { median } from '@/lib/engine/stats';
 import { cachedSource } from '@/lib/sources/cache';
 import { fetchTgjuSlim, parseTgju } from '@/lib/sources/tgju';
@@ -14,6 +15,7 @@ import { recordIntraday } from '@/lib/intraday';
 import { buildSeries, coinSeries, loadSeriesInputs, type SeriesInputs } from '@/lib/series';
 import { computeRisk } from '@/lib/engine/risk';
 import { candidateSymbols, screenCrypto } from '@/lib/engine/crypto';
+import { buildStockOpportunities, TSE_ADJUSTED_KEY, type AdjustedLevels } from '@/lib/engine/tse-opportunities';
 import { screenTse } from '@/lib/engine/tse';
 import { buildPortfolios } from '@/lib/engine/portfolio';
 import { betaVs, buildScenario, returnCorrelation } from '@/lib/engine/scenario';
@@ -21,15 +23,6 @@ import type { AssetKey, AssetRisk, AssetScenario, BoardItem, CryptoRow, GoldRout
 
 const SNAP_KEY = 'snapshot:v2';
 const LOCK_KEY = 'snapshot:lock';
-// Pure gold in each coin: nominal weight × 0.900. The fractional coins are exact fractions of the
-// full one by weight, but NOT by price — their bubble is consistently larger, which is the whole
-// reason it is worth showing each one separately.
-const COIN_PURE_GRAMS = 7.3224; // Emami: 8.136 g × 0.900
-const NIM_PURE_GRAMS = 3.6612; // نیم سکه: 4.068 g × 0.900
-const ROB_PURE_GRAMS = 1.8306; // ربع سکه: 2.034 g × 0.900
-const SILVER_999 = 0.999;
-const OZ = 31.1035;
-
 // The last snapshot this server instance built or read (per warm instance): every client polls once a minute, and each
 // poll used to read the 115 KB snapshot back from Redis. Redis now holds a copy for cold instances, written every 5 minutes.
 const SNAP_SYNC_MS = 5 * 60_000;
@@ -86,7 +79,7 @@ async function buildSnapshot(): Promise<Snapshot> {
   // 240 s in-session + 3600 s off-session ≈ 80 req/day worst case.
   const tseTtl = isTseSessionOpen(now) ? Number(process.env.TSE_SESSION_TTL_SEC || 240) : Number(process.env.TSE_OFFHOURS_TTL_SEC || 3600);
 
-  const [tgjuR, goldR, nobR, idxR, symR, gcR, cgR, memeR, daily] = await Promise.all([
+  const [tgjuR, goldR, nobR, idxR, symR, gcR, cgR, memeR, daily, adjusted] = await Promise.all([
     cachedSource('tgju', 60, fetchTgjuSlim),
     cachedSource('goldapi', 60, fetchGoldApi),
     cachedSource('nobitex', 60, fetchNobitexStats),
@@ -96,11 +89,16 @@ async function buildSnapshot(): Promise<Snapshot> {
     cachedSource<CgCoin[]>('cgMarkets', 300, () => fetchCgMarkets(undefined, 250), 6 * 3600),
     cachedSource<CgCoin[]>('cgMemes', 300, () => fetchCgMarkets('meme-token', 120), 6 * 3600),
     loadDaily(),
+    cacheKv.get<Record<string, AdjustedLevels>>(TSE_ADJUSTED_KEY),
   ]);
 
   // ── live board ──
   const tg = parseTgju(tgjuR.data);
-  const ons = parseGoldApi(goldR.data) ?? tg.ons?.price ?? null;
+  const tgjuRecent = isRecentSource(tgjuR.status);
+  const goldRecent = isRecentSource(goldR.status);
+  const nobitexRecent = isRecentSource(nobR.status);
+  const goldOunce = selectGoldOunce(parseGoldApi(goldR.data), tg.ons?.price, goldRecent, tgjuRecent);
+  const ons = goldOunce.price;
   const nb = parseNobitex(nobR.data);
   const idx = parseBrsIndex(idxR.data);
   const symbols = symR.data ? parseBrsSymbols(symR.data) : null;
@@ -109,20 +107,17 @@ async function buildSnapshot(): Promise<Snapshot> {
   const brsTether = gcR.data ? parseBrsTetherRial(gcR.data, usdR) : null;
   const usdtR = nb.usdtRls?.price ?? brsTether?.price ?? null;
   const usdtChangePct = nb.usdtRls?.changePct ?? brsTether?.changePct ?? null;
-  const goldRialPerGram = isNum(ons) && isNum(usdR) ? (ons / OZ) * usdR : null;
-  const g18Intrinsic = isNum(goldRialPerGram) ? goldRialPerGram * 0.75 : null;
-  const coinIntrinsic = isNum(goldRialPerGram) ? goldRialPerGram * COIN_PURE_GRAMS : null;
-  const nimIntrinsic = isNum(goldRialPerGram) ? goldRialPerGram * NIM_PURE_GRAMS : null;
-  const robIntrinsic = isNum(goldRialPerGram) ? goldRialPerGram * ROB_PURE_GRAMS : null;
   const silverOns = tg.silverOns?.price ?? null;
-  const silverIntrinsic = isNum(silverOns) && isNum(usdR) ? (silverOns / OZ) * SILVER_999 * usdR : null;
-  const bubble = (q: { price: number } | null | undefined, intrinsic: number | null) =>
-    q && isNum(intrinsic) && intrinsic > 0 ? (q.price / intrinsic - 1) * 100 : null;
-  const coinBubblePct = bubble(tg.coin, coinIntrinsic);
-  const g18BubblePct = bubble(tg.g18, g18Intrinsic);
-  const nimBubblePct = bubble(tg.nim, nimIntrinsic);
-  const robBubblePct = bubble(tg.rob, robIntrinsic);
-  const silverBubblePct = bubble(tg.silver, silverIntrinsic);
+  const currentMetalQuotes = { coin: tg.coin, nim: tg.nim, rob: tg.rob, g18: tg.g18, silver: tg.silver };
+  const metal = METALS.map((m) => {
+    const intrinsic = metalValue(m.ounce === 'ons' ? ons : silverOns, usdR, m.grams);
+    const referenceRecent = m.ounce === 'ons' ? goldOunce.fresh : tgjuRecent;
+    return { ...m, intrinsic: tgjuRecent && referenceRecent ? intrinsic : null, q: currentMetalQuotes[m.key] };
+  });
+  const [coin, nim, rob, g18] = metal;
+  const [coinIntrinsic, nimIntrinsic, robIntrinsic, g18Intrinsic, silverIntrinsic] = metal.map((m) => m.intrinsic);
+  const [coinBubblePct, nimBubblePct, robBubblePct, g18BubblePct, silverBubblePct] =
+    metal.map((m) => premiumPct(m.q?.price, m.intrinsic));
   const usdtPremiumPct = isNum(usdtR) && isNum(usdR) ? (usdtR / usdR - 1) * 100 : null;
 
   /**
@@ -131,14 +126,10 @@ async function buildSnapshot(): Promise<Snapshot> {
    * coin is "cheaper" than a full one and usually the worse deal. Dividing each instrument by
    * the pure gold it contains puts them on one axis.
    */
-  const goldRoutes: GoldRoute[] = ([
-    { key: 'coin', label: 'سکه امامی', q: tg.coin, grams: COIN_PURE_GRAMS, bub: coinBubblePct },
-    { key: 'nim', label: 'نیم سکه', q: tg.nim, grams: NIM_PURE_GRAMS, bub: nimBubblePct },
-    { key: 'rob', label: 'ربع سکه', q: tg.rob, grams: ROB_PURE_GRAMS, bub: robBubblePct },
-    { key: 'g18', label: 'طلای ۱۸ عیار', q: tg.g18, grams: 0.75, bub: g18BubblePct },
-  ] as const)
-    .filter((r) => r.q && isNum(r.q.price) && r.q.price > 0)
-    .map((r) => ({ key: r.key, label: r.label, tomanPerGram: rialToToman(r.q!.price) / r.grams, premiumPct: r.bub, vsBestPct: 0 }))
+  const goldRoutes: GoldRoute[] = [coin, nim, rob, g18]
+    .flatMap(({ key, label, q, grams, intrinsic }) => q
+      ? [{ key, label, tomanPerGram: rialToToman(q.price) / grams, premiumPct: premiumPct(q.price, intrinsic), vsBestPct: 0 }]
+      : [])
     .sort((a, b) => a.tomanPerGram - b.tomanPerGram);
   if (goldRoutes.length) {
     const best = goldRoutes[0].tomanPerGram;
@@ -173,7 +164,28 @@ async function buildSnapshot(): Promise<Snapshot> {
     ons, btc: btcUsd, eth: ethUsd,
     tse: isTseTradingDay(now) ? idx?.value : null,
   };
-  upsertDailyPoint(daily, today, livePoint);
+  const capture = (label: string, status: SourceStatus, recent: boolean) => ({
+    label, recent,
+    receivedAt: isNum(status.ageSec) ? new Date(now.getTime() - status.ageSec * 1000).toISOString() : null,
+  });
+  const freshMetalPoint = {
+    usd: tgjuRecent ? usdR : null,
+    coin: tgjuRecent ? tg.coin?.price : null, nim: tgjuRecent ? tg.nim?.price : null,
+    rob: tgjuRecent ? tg.rob?.price : null, g18: tgjuRecent ? tg.g18?.price : null,
+    silver: tgjuRecent ? tg.silver?.price : null, silverOns: tgjuRecent ? silverOns : null,
+    ons: goldOunce.fresh ? ons : null,
+  };
+  const analysis = buildMarketAnalysis(today, daily, {
+    ...freshMetalPoint, usdt: nobitexRecent ? nb.usdtRls?.price : null,
+  }, [
+    capture('TGJU', tgjuR.status, tgjuRecent),
+    ...(goldOunce.source === 'Gold API' ? [capture('Gold API', goldR.status, goldRecent)] : []),
+    capture('نوبیتکس', nobR.status, nobitexRecent),
+  ], [
+    { key: 'btc', tomanPairRial: nobitexRecent ? nb.btcRls?.price : null, usdtPair: nobitexRecent ? nb.btcUsdt?.price : null },
+    { key: 'eth', tomanPairRial: nobitexRecent ? nb.ethRls?.price : null, usdtPair: nobitexRecent ? nb.ethUsdt?.price : null },
+  ]);
+  upsertDailyPoint(daily, today, { ...livePoint, ...freshMetalPoint });
   // No live quote (Friday, a holiday, a source that is down): show the last close on record, dated,
   // instead of an empty row — the finance book values holdings with it too (lib/finance/prices.ts).
   for (const it of items) {
@@ -235,7 +247,10 @@ async function buildSnapshot(): Promise<Snapshot> {
 
   // ── TSE screen ──
   const tseSeries = seriesByKey.get('tse')!;
-  const stocks = screenTse(symbols, tseStore, tseSeries.prices);
+  const stocks = {
+    ...screenTse(symbols, tseStore, tseSeries.prices),
+    opportunities: buildStockOpportunities(symbols, adjusted, now, isRecentSource(symR.status) ? symR.status.ageSec : null),
+  };
 
   // ── scenarios ──
   const scenarios = await buildScenarios({
@@ -257,7 +272,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     generatedAt: now.toISOString(),
     storeMode,
     sources,
-    live: { items: withSpark(items, seriesByKey), goldRoutes, coinBubblePct, g18BubblePct, nimBubblePct, robBubblePct, silverBubblePct, usdtPremiumPct },
+    live: { items: withSpark(items, seriesByKey), analysis, goldRoutes, coinBubblePct, g18BubblePct, nimBubblePct, robBubblePct, silverBubblePct, usdtPremiumPct },
     risk,
     crypto: {
       ...crypto,

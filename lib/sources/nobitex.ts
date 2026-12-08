@@ -15,7 +15,11 @@ export function parseNobitex(json: any) {
     const dc = num(it.dayChange);
     return isNum(latest) && latest > 0 ? { price: latest, changePct: isNum(dc) ? dc : null } : null;
   };
-  return { usdtRls: q('usdt-rls'), btcUsdt: q('btc-usdt'), ethUsdt: q('eth-usdt') };
+  return {
+    usdtRls: q('usdt-rls'),
+    btcUsdt: q('btc-usdt'), ethUsdt: q('eth-usdt'),
+    btcRls: q('btc-rls'), ethRls: q('eth-rls'),
+  };
 }
 
 /** Which symbols have an open RLS market (for the screener's "tradable in Iran" flag) */

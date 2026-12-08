@@ -42,7 +42,32 @@ export interface GoldRoute {
   vsBestPct: number;
 }
 
+export interface MarketAnalysis {
+  sources: { label: string; receivedAt: string | null; recent: boolean }[];
+  metals: {
+    key: 'coin' | 'nim' | 'rob' | 'g18' | 'silver';
+    label: string;
+    marketToman: number | null;
+    intrinsicToman: number | null;
+    premiumPct: number | null;
+    drivers: {
+      date: string;
+      marketLogPct: number;
+      dollarLogPct: number;
+      ounceLogPct: number;
+      premiumLogPct: number;
+    } | null;
+  }[];
+  crypto: {
+    key: 'btc' | 'eth';
+    marketToman: number | null;
+    referenceToman: number | null;
+    premiumPct: number | null;
+  }[];
+}
+
 export interface LiveBoard {
+  analysis?: MarketAnalysis;
   items: BoardItem[];
   /** every gold instrument on the board, priced on the same basis so they can be compared */
   goldRoutes: GoldRoute[];
@@ -134,6 +159,15 @@ export interface CryptoRow {
   onNobitex: boolean | null;
 }
 
+export interface StockOpportunity {
+  symbol: string;
+  name: string;
+  sellQueue: boolean | null;
+  weekPct: number | null;
+  yearLowPct: number | null;
+  adjustedAsOf: string | null;
+}
+
 export interface StockRow {
   rank: number;
   symbol: string;
@@ -183,7 +217,7 @@ export interface Snapshot {
   live: LiveBoard;
   risk: AssetRisk[];
   crypto: { coins: CryptoRow[]; memes: CryptoRow[]; note: string };
-  stocks: { rows: StockRow[]; mode: 'history' | 'warmup' | 'unavailable'; historyDays: number; note: string };
+  stocks: { rows: StockRow[]; mode: 'history' | 'warmup' | 'unavailable'; historyDays: number; note: string; opportunities?: StockOpportunity[] };
   scenarios: { assets: AssetScenario[]; note: string };
   portfolios: Record<Profile, Record<PortfolioHorizon, Portfolio>>;
   defaultProfile: Profile;
