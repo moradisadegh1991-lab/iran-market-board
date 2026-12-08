@@ -18,7 +18,7 @@ export async function GET() {
 
 /** POST {action:'reset'} — admin only: back to the original rule set, forget which periods were learned */
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'رمز مدیر (ADMIN_SECRET) نادرست است.' }, { status: 403 });
+  if (!(await isAdmin(req))) return NextResponse.json({ error: 'رمز مدیر Market نادرست است.' }, { status: 403 });
   const body = await req.json().catch(() => ({}));
   if (body?.action !== 'reset') return NextResponse.json({ error: 'action نامعتبر است.' }, { status: 400 });
   try {

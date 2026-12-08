@@ -2,6 +2,7 @@
 import { sourceBadge, sourceErrorSummary } from '@/lib/sources/status';
 import { isoToJalaliLabel } from '@/lib/jalali';
 import { api } from '@/lib/api';
+import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { fmtInt } from '@/lib/num';
 import { useSnapshot, WithSnapshot } from '../SnapshotProvider';
@@ -72,6 +73,7 @@ function BrsSettings() {
         </form>
       </AdminActions>
       {status ? <p className="small" role="status">{status}</p> : null}
+      <p className="small"><Link href="/settings#set-market-admin">تغییر رمز مدیر در تنظیمات</Link></p>
     </section>
   );
 }
@@ -120,7 +122,7 @@ export default function BotView({ botUsername }: { botUsername: string }) {
           <h2>ارسال فوری گزارش</h2>
           <p className="muted">گزارش کامل به کانال و همه مشترکان فرستاده می‌شود.</p>
           <AdminActions>
-            <input type="password" placeholder="رمز مدیر (ADMIN_SECRET)" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="رمز مدیر" />
+            <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="رمز مدیر" />
             <button className="btn" onClick={send} disabled={!secret || state.busy}>
               {state.busy ? 'در حال ارسال…' : 'ارسال به تلگرام'}
             </button>

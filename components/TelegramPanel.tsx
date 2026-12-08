@@ -45,7 +45,7 @@ export default function TelegramPanel({ botUsername }: { botUsername: string }) 
           <div>
             <p>ارسال فوری گزارش کامل به کانال و همه مشترکان:</p>
             <AdminActions>
-              <input type="password" placeholder="ADMIN_SECRET" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="رمز مدیر" />
+              <input type="password" placeholder="رمز مدیر Market" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="رمز مدیر" />
               <button className="btn" onClick={send} disabled={!secret || state.busy}>
                 {state.busy ? 'در حال ارسال…' : 'ارسال به تلگرام'}
               </button>

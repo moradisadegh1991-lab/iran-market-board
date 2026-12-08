@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-  const force = new URL(req.url).searchParams.get('force') === '1' && isAdmin(req);
+  const force = new URL(req.url).searchParams.get('force') === '1' && (await isAdmin(req));
   try {
     const snap = await getSnapshot({ force });
     // every open page and app polls this once a minute: let Vercel's CDN answer most of them (the board itself is

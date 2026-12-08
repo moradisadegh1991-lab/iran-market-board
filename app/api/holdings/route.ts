@@ -40,7 +40,7 @@ export async function GET(req: Request) {
 
 /** POST {action:'add', instrument, qty, paidToman, boughtOn, note} | {action:'remove', id} — admin only */
 export async function POST(req: Request) {
-  if (!isAdmin(req)) return NextResponse.json({ error: 'رمز مدیر (ADMIN_SECRET) نادرست است.' }, { status: 403 });
+  if (!(await isAdmin(req))) return NextResponse.json({ error: 'رمز مدیر Market نادرست است.' }, { status: 403 });
   const body = await req.json().catch(() => ({}));
   try {
     if (body?.action === 'add') {

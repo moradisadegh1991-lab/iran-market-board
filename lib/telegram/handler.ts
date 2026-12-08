@@ -1,3 +1,4 @@
+import { verifyAdminPassword } from '@/lib/admin-password';
 import { kv } from '@/lib/store';
 import { getSnapshot } from '@/lib/snapshot';
 import { baseUrl } from '@/lib/auth';
@@ -96,8 +97,8 @@ export async function handleUpdate(update: any): Promise<void> {
   if (route.special === 'live_on') {
     const given = text.split(/\s+/)[1] ?? '';
     if (msg?.message_id) await tg('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {}); // don't leave the secret in the chat
-    if (!process.env.ADMIN_SECRET || given !== process.env.ADMIN_SECRET) {
-      await safeSend(chatId, ['رمز نادرست است. شکل درست: <code>/live_on ADMIN_SECRET</code>'], true);
+    if (!(await verifyAdminPassword(given))) {
+      await safeSend(chatId, ['رمز نادرست است. شکل درست: <code>/live_on رمز_مدیر</code>'], true);
       return;
     }
     await kv.sadd(NOTIFY_KEY, String(chatId));
@@ -112,7 +113,7 @@ export async function handleUpdate(update: any): Promise<void> {
   if (route.special === 'live_stop') {
     const allowed = await kv.smembers(NOTIFY_KEY).catch(() => [] as string[]);
     if (!allowed.includes(String(chatId))) {
-      await safeSend(chatId, ['فقط گفتگویی که با <code>/live_on ADMIN_SECRET</code> تأیید شده می‌تواند معامله را پایان دهد.'], true);
+      await safeSend(chatId, ['فقط گفتگویی که با <code>/live_on رمز_مدیر</code> تأیید شده می‌تواند معامله را پایان دهد.'], true);
       return;
     }
     try {

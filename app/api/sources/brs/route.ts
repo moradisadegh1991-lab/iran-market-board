@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { verifyAdminPassword } from '@/lib/admin-password';
 import { NextResponse } from 'next/server';
 import { invalidateSnapshot } from '@/lib/snapshot';
 import { saveBrsCredential } from '@/lib/sources/brs-credential';
@@ -14,10 +14,7 @@ const respond = (data: object, status = 200) =>
   NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(req: Request) {
-  const secret = process.env.ADMIN_SECRET;
-  const supplied = Buffer.from(req.headers.get('x-admin-secret') ?? '');
-  const expected = Buffer.from(secret ?? '');
-  if (!secret || supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+  if (!(await verifyAdminPassword(req.headers.get('x-admin-secret') ?? ''))) {
     return respond({ ok: false, error: 'forbidden' }, 403);
   }
 
@@ -35,7 +32,7 @@ export async function POST(req: Request) {
   }
   const hasIndex = index.status === 'fulfilled' && parseBrsIndex(index.value) !== null;
   try {
-    await saveBrsCredential(key, secret);
+    await saveBrsCredential(key);
   } catch {
     return respond({ ok: false, error: 'storage_unavailable' }, 503);
   }

@@ -82,7 +82,7 @@ function Advisor({ d }: { d: FinanceData }) {
   async function ask(text: string) {
     const q = text.trim();
     if (!q || busy) return;
-    if (!secret.trim()) return setErr('رمز مشاور را وارد کنید (همان ADVISOR_SECRET یا ADMIN_SECRET در Vercel).');
+    if (!secret.trim()) return setErr('رمز مشاور را وارد کنید. اگر رمز جداگانه تنظیم نشده، از رمز مدیر Market استفاده کنید.');
     lsSet(SECRET_KEY, secret.trim());
     // a failed or cut-off previous answer must not leave two user turns in a row
     const history = turns.length && turns[turns.length - 1].role === 'user' ? turns.slice(0, -1) : turns;
@@ -135,7 +135,7 @@ function Advisor({ d }: { d: FinanceData }) {
 
       {configured === false ? (
         <p className="banner warn">
-          مشاور روی سرور فعال نیست: <code>ANTHROPIC_API_KEY</code> و یکی از <code>ADVISOR_SECRET</code> یا <code>ADMIN_SECRET</code> باید در تنظیمات Vercel باشند.
+          مشاور روی سرور فعال نیست. کلید <code>ANTHROPIC_API_KEY</code> و رمز مشاور یا رمز مدیر Market را بررسی کنید.
         </p>
       ) : null}
 

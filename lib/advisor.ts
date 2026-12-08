@@ -101,8 +101,3 @@ export function buildMessages(req: AdvisorRequest, market: unknown): Anthropic.B
       : { role: m.role, content: m.content },
   );
 }
-
-/** Whoever holds the secret may spend the key. ADVISOR_SECRET if set, otherwise ADMIN_SECRET. */
-export function advisorSecret(): string | null {
-  return process.env.ADVISOR_SECRET || process.env.ADMIN_SECRET || null;
-}

@@ -29,8 +29,8 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: errMsg(e) }, { status: 400 });
   }
-  if (input.learn && !isAdmin(req)) {
-    return NextResponse.json({ error: 'آموزش موتور فقط با رمز مدیر (ADMIN_SECRET) ممکن است.' }, { status: 403 });
+  if (input.learn && !(await isAdmin(req))) {
+    return NextResponse.json({ error: 'آموزش موتور فقط با رمز مدیر Market ممکن است.' }, { status: 403 });
   }
   try {
     return NextResponse.json(await runSimulation(input));
