@@ -186,7 +186,7 @@ function MarketComparison({ analysis }: { analysis: MarketAnalysis }) {
         </div>
       </details>
       <p className="small muted">
-        دریافت داده: {analysis.sources.filter((source) => source.label !== 'نوبیتکس').map((source) =>
+        دریافت داده: {analysis.sources.filter((source) => source.label !== (analysis.cryptoVenue ?? 'نوبیتکس')).map((source) =>
           `${source.label} ${source.receivedAt ? fmtDateTimeFa(source.receivedAt) : 'ناموجود'}${source.receivedAt && !source.recent ? ' (قدیمی)' : ''}`
         ).join(' · ')}
       </p>
@@ -195,11 +195,12 @@ function MarketComparison({ analysis }: { analysis: MarketAnalysis }) {
 }
 
 function CryptoPairComparison({ analysis }: { analysis: MarketAnalysis }) {
-  const source = analysis.sources.find((item) => item.label === 'نوبیتکس');
+  const venue = analysis.cryptoVenue ?? (analysis.sources.some((item) => item.label === 'نوبیتکس') ? 'نوبیتکس' : null);
+  const source = analysis.sources.find((item) => item.label === venue);
   return (
     <section className="panel pad" aria-labelledby="crypto-comparison">
       <header className="digest-head"><h2 id="crypto-comparison">مقایسهٔ بازار تومانی و تتری</h2><Link href="/crypto">بازار کریپتو</Link></header>
-      <p className="small muted">معادل تومانی از قیمت جفت تتری و نرخ تتر نوبیتکس محاسبه می‌شود. اختلاف بر اساس آخرین معامله‌ها و پیش از هزینهٔ معامله است.</p>
+      <p className="small muted">معادل تومانی از قیمت جفت تتری و نرخ تتر همان صرافی محاسبه می‌شود. اختلاف بر اساس آخرین معامله‌ها و پیش از هزینهٔ معامله است.</p>
       <div className="table-scroll">
         <table className="t sticky-first">
           <thead><tr><th scope="col">دارایی</th><th scope="col">بازار (تومان)</th><th scope="col">معادل تتری (تومان)</th><th scope="col">اختلاف</th></tr></thead>
@@ -213,7 +214,7 @@ function CryptoPairComparison({ analysis }: { analysis: MarketAnalysis }) {
           ))}</tbody>
         </table>
       </div>
-      <p className="small muted">دریافت از نوبیتکس: {source?.receivedAt ? fmtDateTimeFa(source.receivedAt) : 'ناموجود'}{source?.receivedAt && !source.recent ? ' (قدیمی)' : ''}</p>
+      <p className="small muted">منبع {venue ?? 'ناموجود'}: {source?.receivedAt ? fmtDateTimeFa(source.receivedAt) : 'ناموجود'}{source?.receivedAt && !source.recent ? ' (قدیمی)' : ''}</p>
     </section>
   );
 }

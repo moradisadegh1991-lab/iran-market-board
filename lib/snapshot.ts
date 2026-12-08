@@ -5,12 +5,13 @@ import { buildMarketAnalysis, isRecentSource, metalValue, METALS, premiumPct, se
 import { median } from '@/lib/engine/stats';
 import { cachedSource } from '@/lib/sources/cache';
 import { fetchTgjuSlim, parseTgju } from '@/lib/sources/tgju';
-import { fetchGoldApi, parseGoldApi } from '@/lib/sources/goldapi';
+import { fetchGoldApi, fetchSilverOunce, hasRecentMetalTimestamp, parseGoldApi } from '@/lib/sources/goldapi';
 import { fetchNobitexStats, fetchNobitexTradable, parseNobitex } from '@/lib/sources/nobitex';
 import { fetchBrsGoldCurrency, fetchBrsIndex, fetchBrsSymbols, parseBrsIndex, parseBrsSymbols, parseBrsTetherRial, type TseSymbol } from '@/lib/sources/brsapi';
+import { fetchWallexMarkets } from '@/lib/sources/wallex';
 import { fetchCgMarkets, type CgCoin } from '@/lib/sources/coingecko';
 import { isoToJalaliLabel } from '@/lib/jalali';
-import { ASSET_KEYS, dailyMap, lastClose, loadDaily, loadTse, saveDaily, saveTse, upsertDailyPoint, upsertTseDay } from '@/lib/history';
+import { ASSET_KEYS, dailyMap, lastClose, loadTse, saveDaily, saveTse, upsertDailyPoint, upsertTseDay } from '@/lib/history';
 import { recordIntraday } from '@/lib/intraday';
 import { buildSeries, coinSeries, loadSeriesInputs, type SeriesInputs } from '@/lib/series';
 import { computeRisk } from '@/lib/engine/risk';
@@ -79,46 +80,60 @@ async function buildSnapshot(): Promise<Snapshot> {
   // 240 s in-session + 3600 s off-session ≈ 80 req/day worst case.
   const tseTtl = isTseSessionOpen(now) ? Number(process.env.TSE_SESSION_TTL_SEC || 240) : Number(process.env.TSE_OFFHOURS_TTL_SEC || 3600);
 
-  const [tgjuR, goldR, nobR, idxR, symR, gcR, cgR, memeR, daily, adjusted] = await Promise.all([
+  const [tgjuR, goldR, silverR, nobR, wallexR, idxR, symR, gcR, cgR, memeR, inputs, adjusted] = await Promise.all([
     cachedSource('tgju', 60, fetchTgjuSlim),
     cachedSource('goldapi', 60, fetchGoldApi),
+    cachedSource('goldapiSilver', 120, fetchSilverOunce),
     cachedSource('nobitex', 60, fetchNobitexStats),
+    cachedSource('wallex', 120, fetchWallexMarkets),
     cachedSource('brsIndex', tseTtl, fetchBrsIndex, 4 * 24 * 3600),
     cachedSource('brsSymbols', tseTtl, fetchBrsSymbols, 4 * 24 * 3600),
     cachedSource('brsGoldCurrency', 120, fetchBrsGoldCurrency, 4 * 24 * 3600), // USDT fallback when Nobitex is blocked
     cachedSource<CgCoin[]>('cgMarkets', 300, () => fetchCgMarkets(undefined, 250), 6 * 3600),
     cachedSource<CgCoin[]>('cgMemes', 300, () => fetchCgMarkets('meme-token', 120), 6 * 3600),
-    loadDaily(),
+    loadSeriesInputs(),
     cacheKv.get<Record<string, AdjustedLevels>>(TSE_ADJUSTED_KEY),
   ]);
+
+  const daily = inputs.daily;
 
   // ── live board ──
   const tg = parseTgju(tgjuR.data);
   const tgjuRecent = isRecentSource(tgjuR.status);
-  const goldRecent = isRecentSource(goldR.status);
+  const goldRecent = isRecentSource(goldR.status) &&
+    (goldR.data?.updatedAt == null || hasRecentMetalTimestamp(goldR.data.updatedAt));
   const nobitexRecent = isRecentSource(nobR.status);
   const goldOunce = selectGoldOunce(parseGoldApi(goldR.data), tg.ons?.price, goldRecent, tgjuRecent);
   const ons = goldOunce.price;
   const nb = parseNobitex(nobR.data);
-  const idx = parseBrsIndex(idxR.data);
+  const wallexRecent = isRecentSource(wallexR.status);
+  const localCrypto = nobitexRecent && nb.usdtRls && (nb.btcRls || nb.ethRls) ? nb
+    : wallexRecent && wallexR.data?.usdtRls ? wallexR.data : nobitexRecent && nb.usdtRls ? nb : null;
+  const cryptoStatus = localCrypto === nb ? nobR.status : wallexR.status;
+  const cryptoVenue = localCrypto === nb ? 'نوبیتکس' : localCrypto ? 'والکس' : undefined;
+  const idx = isRecentSource(idxR.status, tseTtl * 3) ? parseBrsIndex(idxR.data) : null;
   const symbols = symR.data ? parseBrsSymbols(symR.data) : null;
 
   const usdR = tg.usd?.price ?? null; // rial
-  const brsTether = gcR.data ? parseBrsTetherRial(gcR.data, usdR) : null;
-  const usdtR = nb.usdtRls?.price ?? brsTether?.price ?? null;
-  const usdtChangePct = nb.usdtRls?.changePct ?? brsTether?.changePct ?? null;
-  const silverOns = tg.silverOns?.price ?? null;
+  const brsTether = isRecentSource(gcR.status) ? parseBrsTetherRial(gcR.data, usdR) : null;
+  const tether = localCrypto?.usdtRls ?? brsTether;
+  const tetherVenue = localCrypto ? cryptoVenue : brsTether ? 'BrsApi' : null;
+  const usdtR = tether?.price ?? null;
+  const usdtChangePct = tether?.changePct ?? null;
+  const useGoldApiSilver = isRecentSource(silverR.status) && hasRecentMetalTimestamp(silverR.data?.updatedAt);
+  const silverOns = useGoldApiSilver ? silverR.data!.price : tg.silverOns?.price ?? null;
+  const silverRecent = useGoldApiSilver || tgjuRecent;
   const currentMetalQuotes = { coin: tg.coin, nim: tg.nim, rob: tg.rob, g18: tg.g18, silver: tg.silver };
   const metal = METALS.map((m) => {
     const intrinsic = metalValue(m.ounce === 'ons' ? ons : silverOns, usdR, m.grams);
-    const referenceRecent = m.ounce === 'ons' ? goldOunce.fresh : tgjuRecent;
+    const referenceRecent = m.ounce === 'ons' ? goldOunce.fresh : silverRecent;
     return { ...m, intrinsic: tgjuRecent && referenceRecent ? intrinsic : null, q: currentMetalQuotes[m.key] };
   });
   const [coin, nim, rob, g18] = metal;
   const [coinIntrinsic, nimIntrinsic, robIntrinsic, g18Intrinsic, silverIntrinsic] = metal.map((m) => m.intrinsic);
   const [coinBubblePct, nimBubblePct, robBubblePct, g18BubblePct, silverBubblePct] =
     metal.map((m) => premiumPct(m.q?.price, m.intrinsic));
-  const usdtPremiumPct = isNum(usdtR) && isNum(usdR) ? (usdtR / usdR - 1) * 100 : null;
+  const usdtPremiumPct = tgjuRecent && isNum(usdtR) && isNum(usdR) ? (usdtR / usdR - 1) * 100 : null;
 
   /**
    * The same question every gold buyer in Iran actually has: of the things on this board, which
@@ -136,21 +151,21 @@ async function buildSnapshot(): Promise<Snapshot> {
     for (const r of goldRoutes) r.vsBestPct = (r.tomanPerGram / best - 1) * 100;
   }
   const cgFind = (id: string) => cgR.data?.find((c) => c.id === id);
-  const btcUsd = nb.btcUsdt?.price ?? cgFind('bitcoin')?.current_price ?? null;
-  const ethUsd = nb.ethUsdt?.price ?? cgFind('ethereum')?.current_price ?? null;
+  const btcUsd = cgFind('bitcoin')?.current_price ?? localCrypto?.btcUsdt?.price ?? null;
+  const ethUsd = cgFind('ethereum')?.current_price ?? localCrypto?.ethUsdt?.price ?? null;
 
   const items: BoardItem[] = [
     { key: 'usd', label: 'دلار آزاد', price: rialToToman(usdR) || null, unit: 'toman', changePct: tg.usd?.changePct ?? null },
-    { key: 'usdt', label: 'تتر', price: rialToToman(usdtR) || null, unit: 'toman', changePct: usdtChangePct, note: isNum(usdtPremiumPct) ? `پرمیوم نسبت به دلار ${fmtPct(usdtPremiumPct)}` : undefined },
+    { key: 'usdt', label: 'تتر', price: rialToToman(usdtR) || null, unit: 'toman', changePct: usdtChangePct, note: tetherVenue ? [tetherVenue, isNum(usdtPremiumPct) ? `فاصله از دلار ${fmtPct(usdtPremiumPct)}` : null].filter(Boolean).join(' · ') : undefined },
     { key: 'coin', label: 'سکه امامی', price: rialToToman(tg.coin?.price) || null, unit: 'toman', changePct: tg.coin?.changePct ?? null, note: isNum(coinBubblePct) ? `حباب ${fmtPct(coinBubblePct, 1, false)}` : undefined },
     { key: 'nim', label: 'نیم سکه', price: rialToToman(tg.nim?.price) || null, unit: 'toman', changePct: tg.nim?.changePct ?? null, note: isNum(nimBubblePct) ? `حباب ${fmtPct(nimBubblePct, 1, false)}` : undefined },
     { key: 'rob', label: 'ربع سکه', price: rialToToman(tg.rob?.price) || null, unit: 'toman', changePct: tg.rob?.changePct ?? null, note: isNum(robBubblePct) ? `حباب ${fmtPct(robBubblePct, 1, false)}` : undefined },
     { key: 'g18', label: 'طلای ۱۸ عیار (گرم)', price: rialToToman(tg.g18?.price) || null, unit: 'toman', changePct: tg.g18?.changePct ?? null, note: isNum(g18BubblePct) ? `حباب ${fmtPct(g18BubblePct, 1, false)}` : undefined },
     { key: 'silver', label: 'نقره ۹۹۹ (گرم)', price: rialToToman(tg.silver?.price) || null, unit: 'toman', changePct: tg.silver?.changePct ?? null, note: isNum(silverBubblePct) ? `حباب ${fmtPct(silverBubblePct, 1, false)}` : undefined },
     { key: 'ons', label: 'انس جهانی طلا', price: ons, unit: 'usd', changePct: tg.ons?.changePct ?? null },
-    { key: 'silverOns', label: 'انس جهانی نقره', price: silverOns, unit: 'usd', changePct: tg.silverOns?.changePct ?? null },
-    { key: 'btc', label: 'بیت‌کوین', price: btcUsd, unit: 'usd', changePct: nb.btcUsdt?.changePct ?? cgFind('bitcoin')?.price_change_percentage_24h_in_currency ?? null },
-    { key: 'eth', label: 'اتریوم', price: ethUsd, unit: 'usd', changePct: nb.ethUsdt?.changePct ?? cgFind('ethereum')?.price_change_percentage_24h_in_currency ?? null },
+    { key: 'silverOns', label: 'انس جهانی نقره', price: silverOns, unit: 'usd', changePct: useGoldApiSilver ? null : tg.silverOns?.changePct ?? null, note: useGoldApiSilver ? 'Gold API' : undefined },
+    { key: 'btc', label: 'بیت‌کوین', price: btcUsd, unit: 'usd', changePct: cgFind('bitcoin')?.price_change_percentage_24h_in_currency ?? localCrypto?.btcUsdt?.changePct ?? null },
+    { key: 'eth', label: 'اتریوم', price: ethUsd, unit: 'usd', changePct: cgFind('ethereum')?.price_change_percentage_24h_in_currency ?? localCrypto?.ethUsdt?.changePct ?? null },
     { key: 'tse', label: 'شاخص کل بورس', price: idx?.value ?? null, unit: 'point', changePct: idx?.changePct ?? null },
     { key: 'oilBrent', label: 'نفت برنت', price: tg.oilBrent?.price ?? null, unit: 'usd', changePct: tg.oilBrent?.changePct ?? null },
     { key: 'dxy', label: 'قدرت دلار (DXY)', price: tg.dxy?.price ?? null, unit: 'point', changePct: tg.dxy?.changePct ?? null },
@@ -172,19 +187,21 @@ async function buildSnapshot(): Promise<Snapshot> {
     usd: tgjuRecent ? usdR : null,
     coin: tgjuRecent ? tg.coin?.price : null, nim: tgjuRecent ? tg.nim?.price : null,
     rob: tgjuRecent ? tg.rob?.price : null, g18: tgjuRecent ? tg.g18?.price : null,
-    silver: tgjuRecent ? tg.silver?.price : null, silverOns: tgjuRecent ? silverOns : null,
+    silver: tgjuRecent ? tg.silver?.price : null, silverOns: silverRecent ? silverOns : null,
     ons: goldOunce.fresh ? ons : null,
   };
   const analysis = buildMarketAnalysis(today, daily, {
-    ...freshMetalPoint, usdt: nobitexRecent ? nb.usdtRls?.price : null,
+    ...freshMetalPoint, usdt: localCrypto?.usdtRls?.price,
   }, [
     capture('TGJU', tgjuR.status, tgjuRecent),
     ...(goldOunce.source === 'Gold API' ? [capture('Gold API', goldR.status, goldRecent)] : []),
-    capture('نوبیتکس', nobR.status, nobitexRecent),
+    ...(useGoldApiSilver ? [capture('Gold API (نقره)', silverR.status, true)] : []),
+    ...(cryptoVenue ? [capture(cryptoVenue, cryptoStatus, true)] : []),
   ], [
-    { key: 'btc', tomanPairRial: nobitexRecent ? nb.btcRls?.price : null, usdtPair: nobitexRecent ? nb.btcUsdt?.price : null },
-    { key: 'eth', tomanPairRial: nobitexRecent ? nb.ethRls?.price : null, usdtPair: nobitexRecent ? nb.ethUsdt?.price : null },
+    { key: 'btc', tomanPairRial: localCrypto?.btcRls?.price, usdtPair: localCrypto?.btcUsdt?.price },
+    { key: 'eth', tomanPairRial: localCrypto?.ethRls?.price, usdtPair: localCrypto?.ethUsdt?.price },
   ]);
+  if (cryptoVenue) analysis.cryptoVenue = cryptoVenue;
   upsertDailyPoint(daily, today, { ...livePoint, ...freshMetalPoint });
   // No live quote (Friday, a holiday, a source that is down): show the last close on record, dated,
   // instead of an empty row — the finance book values holdings with it too (lib/finance/prices.ts).
@@ -215,7 +232,13 @@ async function buildSnapshot(): Promise<Snapshot> {
   }
 
   // ── long histories + risk ──
-  const inputs = await loadSeriesInputs(daily);
+  const indexItem = items.find((item) => item.key === 'tse')!;
+  const lastIndexDate = [...inputs.maps.tseIdx.keys()].sort().at(-1);
+  if (!idx && lastIndexDate && (!indexItem.asOf || lastIndexDate >= indexItem.asOf)) {
+    indexItem.price = inputs.maps.tseIdx.get(lastIndexDate) ?? null;
+    indexItem.asOf = lastIndexDate;
+    indexItem.note = `پایانی ${inputs.tseVia ?? ''}، ${isoToJalaliLabel(lastIndexDate)}`;
+  }
   const defs: { key: RiskAssetKey; label: string; unit: AssetRisk['unit']; price: number | null; addOn?: number; hidden?: boolean }[] = [
     { key: 'usd', label: 'دلار آزاد', unit: 'toman', price: rialToToman(usdR) || null },
     { key: 'usdt', label: 'تتر', unit: 'toman', price: rialToToman(usdtR) || null },
@@ -243,7 +266,11 @@ async function buildSnapshot(): Promise<Snapshot> {
   const tradR = cands.length
     ? await cachedSource<string[]>('nobitexScreen', 1800, () => fetchNobitexTradable(cands), 3 * 24 * 3600)
     : { data: null, status: null };
-  const crypto = screenCrypto(cgR.data, memeR.data, tradR.data ? new Set(tradR.data) : null);
+  const crypto = screenCrypto(
+    cgR.data, memeR.data,
+    tradR.data && tradR.status?.ok && !tradR.status.stale ? new Set(tradR.data) : null,
+    wallexRecent && wallexR.data ? new Set(wallexR.data.tradable) : null,
+  );
 
   // ── TSE screen ──
   const tseSeries = seriesByKey.get('tse')!;
@@ -263,8 +290,13 @@ async function buildSnapshot(): Promise<Snapshot> {
     ? process.env.DEFAULT_RISK_PROFILE
     : 'balanced') as Profile;
 
-  const sources: SourceStatus[] = [tgjuR, goldR, nobR, idxR, symR, gcR, cgR, memeR].map((r) => r.status);
-  sources.push(...inputs.statuses);
+  const sources: SourceStatus[] = [
+    tgjuR.status,
+    { ...goldR.status, stale: goldR.status.stale || !goldRecent },
+    { ...silverR.status, stale: silverR.status.stale || !useGoldApiSilver },
+    ...[nobR, wallexR, idxR, symR, gcR, cgR, memeR].map((r) => r.status),
+    ...inputs.statuses,
+  ];
   if (tradR.status) sources.push(tradR.status);
 
   return {

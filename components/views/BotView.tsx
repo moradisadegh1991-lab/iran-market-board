@@ -1,4 +1,6 @@
 'use client';
+import { sourceBadge, sourceErrorSummary } from '@/lib/sources/status';
+import { isoToJalaliLabel } from '@/lib/jalali';
 import { api } from '@/lib/api';
 import { useState } from 'react';
 import { fmtInt } from '@/lib/num';
@@ -65,7 +67,7 @@ export default function BotView({ botUsername }: { botUsername: string }) {
         {(snap) => (
           <section className="panel table-scroll" style={{ marginTop: 20 }}>
             <table className="t">
-              <caption>وضعیت منابع داده (برای بررسی کامل: <code>/api/diag?secret=…</code>)</caption>
+              <caption>وضعیت منابع داده</caption>
               <thead>
                 <tr>
                   <th scope="col">منبع</th>
@@ -75,19 +77,26 @@ export default function BotView({ botUsername }: { botUsername: string }) {
                 </tr>
               </thead>
               <tbody>
-                {snap.sources.map((s) => (
-                  <tr key={s.name}>
-                    <th scope="row" className="sym">{s.label}</th>
-                    <td>
-                      <span className={`state-pill ${!s.ok && s.ageSec === null ? 'bad' : s.stale || !s.ok ? 'warn' : 'ok'}`}>
-                        {!s.ok && s.ageSec === null ? 'در دسترس نیست' : !s.ok ? 'داده قدیمی' : s.stale ? 'کمی قدیمی' : 'فعال'}
-                      </span>
-                      {s.via === 'ingest' ? <small className="muted"> ارسال از ایران</small> : null}
-                    </td>
-                    <td className="num">{age(s.ageSec)}</td>
-                    <td className="reasons ltr-text">{s.error ?? ''}</td>
-                  </tr>
-                ))}
+                {snap.sources.map((s) => {
+                  const badge = sourceBadge(s);
+                  return (
+                    <tr key={s.name}>
+                      <th scope="row" className="sym">
+                        {s.label}
+                        {s.provider ? <small>{s.provider}</small> : null}
+                      </th>
+                      <td>
+                        <span className={`state-pill ${badge.tone}`}>{badge.label}</span>
+                        {s.via === 'ingest' ? <small className="muted"> ارسال از ایران</small> : null}
+                      </td>
+                      <td className="num">
+                        {age(s.ageSec)}
+                        {s.dataAsOf ? <div className="muted small">آخرین رکورد {isoToJalaliLabel(s.dataAsOf)}</div> : null}
+                      </td>
+                      <td className="reasons">{sourceErrorSummary(s.error) ?? ''}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>
