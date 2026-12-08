@@ -55,16 +55,18 @@
     "test:planning": "tsx scripts/planning-test.ts",
     "test:voiceio": "tsx scripts/voice-io-test.ts",
     "test:bot-session": "tsx scripts/bot-session-test.ts",
-    "test:assistant-planning": "tsx scripts/assistant-planning-test.ts"
+    "test:assistant-planning": "tsx scripts/assistant-planning-test.ts",
+    "test:market-analysis": "tsx scripts/market-analysis-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@fontsource-variable/vazirmatn": "^5.3.0",
     "@fontsource/lalezar": "^5.3.0",
     "@upstash/redis": "^1.38.4",
+    "ioredis": "6.0.0",
     "lightweight-charts": "^5.2.1",
     "lucide-react": "^1.54.0",
-    "next": "16.3.4",
+    "next": "16.4.6",
     "pdfjs-dist": "^6.3.289",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

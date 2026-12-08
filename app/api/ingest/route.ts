@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server';
 import { isAdmin } from '@/lib/auth';
 import { ingestSource } from '@/lib/sources/cache';
 import { ASSET_KEYS, loadDaily, loadTse, mergeTseBackfill, saveDaily, saveTse, upsertDailyPoint } from '@/lib/history';
+import { summarizeAdjusted, TSE_ADJUSTED_KEY } from '@/lib/engine/tse-opportunities';
+import { tehranDate } from '@/lib/num';
 import { kv } from '@/lib/store';
 import type { AssetKey } from '@/lib/types';
 
@@ -37,6 +39,12 @@ export async function POST(req: Request) {
     await saveDaily(store);
     await kv.del('snapshot:v1');
     return NextResponse.json({ ok: true, merged: n, days: store.dates.length });
+  }
+  if (body.kind === 'tse-adjusted') {
+    const summaries = summarizeAdjusted(body.symbols, tehranDate());
+    if (!summaries) return NextResponse.json({ ok: false, error: 'invalid adjusted close archive' }, { status: 400 });
+    await kv.set(TSE_ADJUSTED_KEY, summaries);
+    return NextResponse.json({ ok: true, symbols: Object.keys(summaries).length });
   }
   if (body.kind === 'tse' && body.symbols && typeof body.symbols === 'object') {
     const store = await loadTse();
