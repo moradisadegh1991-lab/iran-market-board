@@ -57,7 +57,8 @@
     "test:bot-session": "tsx scripts/bot-session-test.ts",
     "test:assistant-planning": "tsx scripts/assistant-planning-test.ts",
     "test:market-analysis": "tsx scripts/market-analysis-test.ts",
-    "test:market-sources": "tsx scripts/market-sources-test.ts"
+    "test:market-sources": "tsx scripts/market-sources-test.ts",
+    "test:brs-settings": "tsx scripts/brs-settings-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

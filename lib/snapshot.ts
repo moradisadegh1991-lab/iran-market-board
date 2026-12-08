@@ -30,6 +30,11 @@ const SNAP_SYNC_MS = 5 * 60_000;
 const gs = globalThis as unknown as { __snapL1?: { snap: Snapshot; syncedAt: number } };
 const age = (s: Snapshot) => Date.now() - Date.parse(s.generatedAt);
 
+export async function invalidateSnapshot() {
+  gs.__snapL1 = undefined;
+  await cacheKv.del(SNAP_KEY);
+}
+
 export async function getSnapshot(opts: { force?: boolean } = {}): Promise<Snapshot> {
   const ttl = Number(process.env.SNAPSHOT_TTL_SEC || 60) * 1000;
   const mem = gs.__snapL1?.snap ?? null;

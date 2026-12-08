@@ -2,6 +2,7 @@ import type { SourceStatus } from '@/lib/types';
 
 export function sourceErrorSummary(error?: string): string | undefined {
   if (!error) return undefined;
+  if (/stored credential unavailable|کلید ذخیره‌شده/.test(error)) return 'کلید ذخیره‌شده در دسترس نیست';
   if (error.includes('BRSAPI_KEY')) return 'کلید BRSAPI_KEY تنظیم نشده است';
   if (/Provider returned older data|رکورد قدیمی‌تر/i.test(error)) return 'منبع رکورد قدیمی‌تر برگرداند';
   const codes = [...new Set(error.match(/\bHTTP [45]\d{2}\b/g) ?? [])];

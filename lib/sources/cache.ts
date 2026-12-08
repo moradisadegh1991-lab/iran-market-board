@@ -123,10 +123,12 @@ export async function cachedSource<T>(
   }
 }
 
-export async function ingestSource(name: string, data: unknown): Promise<void> {
+export async function publishSource(name: string, data: unknown, via: CachedEntry<unknown>['via']): Promise<void> {
   const now = Date.now();
-  const entry: CachedEntry<unknown> = { at: now, lastOkAt: now, data, ok: true, via: 'ingest' };
+  const entry: CachedEntry<unknown> = { at: now, lastOkAt: now, data, ok: true, via };
+  await kv.set(srcKey(name), entry, 7 * 24 * 3600);
   l1.set(name, entry);
   synced.set(name, now);
-  await kv.set(srcKey(name), entry, 7 * 24 * 3600);
 }
+
+export const ingestSource = (name: string, data: unknown) => publishSource(name, data, 'ingest');
