@@ -2,9 +2,10 @@
 // تنظیمات (rule 91): every setting of the app on one page, each part of the app in its own section — reminders, notifications,
 // bank SMS, the voice assistant, the figures calculations rest on, the business, and the backup. The sections reuse the
 // very components the pages had (AlertsView, Assistant, SettingsParts), so a setting changed here is the same setting there.
+import ArvanSettings from '../ArvanSettings';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarClock, Database, Mic, Percent, Smartphone, Store, type LucideIcon } from 'lucide-react';
+import { Bot, Bell, CalendarClock, Database, Mic, Percent, Smartphone, Store, type LucideIcon } from 'lucide-react';
 import { reminderPlan, whenText } from '@/lib/finance/reminders';
 import { askOn, autoReadOn, setAskOn, setAutoRead, useSmsPlugin } from '@/lib/finance/phone-sms';
 import { MAX_REMINDER_DAYS, type FinanceData } from '@/lib/finance/model';
@@ -22,6 +23,7 @@ const SECTIONS: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'set-remind', label: 'یادآوری سررسید', icon: CalendarClock },
   { id: 'set-notify', label: 'اعلان‌ها', icon: Bell },
   { id: 'set-sms', label: 'پیامک بانکی', icon: Smartphone },
+  { id: 'set-ai', label: 'اتصال به هوش مصنوعی', icon: Bot },
   { id: 'set-voice', label: 'دستیار صوتی', icon: Mic },
   { id: 'set-money', label: 'محاسبات مالی', icon: Percent },
   { id: 'set-biz', label: 'کسب‌وکار', icon: Store },
@@ -221,7 +223,7 @@ function Biz({ d }: { d: FinanceData }) {
 function Page({ d }: { d: FinanceData }) {
   return (
     <>
-      <PageHead title="تنظیمات">همه تنظیمات اپ، هر بخش جدا. همه روی همین دستگاه ذخیره می‌شوند.</PageHead>
+      <PageHead title="تنظیمات">تنظیمات دستگاه و اتصال سرویس‌های Market را مدیریت کنید.</PageHead>
       <nav className="chips set-index" aria-label="بخش‌های تنظیمات">
         {SECTIONS.map((s) => (
           <button key={s.id} type="button" onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
@@ -241,6 +243,7 @@ function Page({ d }: { d: FinanceData }) {
       <Section id="set-sms">
         <SmsSettings />
       </Section>
+      <Section id="set-ai"><ArvanSettings /></Section>
       <Section id="set-voice">
         <VoiceSettings />
       </Section>

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
@@ -18,7 +19,7 @@ function ModelReading({ report, onFocus }: { report: Report; onFocus: (keys: str
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  if (!report.configured) return <p className="note">برای تفسیر با مدل، اتصال آروان و رمز مشاور را روی سرور تنظیم کنید.</p>;
+  if (!report.configured) return <p className="note">برای تفسیر با مدل، اتصال آروان را در <Link href="/settings#set-ai">تنظیمات هوش مصنوعی</Link> وارد کنید.</p>;
   return <form className="analyst-model" onSubmit={async e => {
     e.preventDefault();
     if (active.current || !secret.trim()) return;

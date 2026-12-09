@@ -917,3 +917,6 @@ ol.list { counter-reset: n; }
 .analyst-model div { flex-basis: 100%; }
 
 .analyst-summary [data-focus=true], .analyst-levels [data-focus=true] { background: var(--teal-soft); border-radius: .25rem; }
+
+.arvan-settings { display: grid; gap: .75rem; max-width: 32rem; }
+.arvan-settings label { display: grid; gap: .3rem; }

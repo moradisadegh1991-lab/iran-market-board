@@ -42,6 +42,17 @@ const matches = (list: string[], pathname: string) => list.some((p) => pathname 
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  if (pathname === '/api/settings/arvan') {
+    const origin = req.headers.get('origin') ?? '';
+    if (['https://localhost', 'http://localhost', 'capacitor://localhost'].includes(origin)) {
+      const headers = { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, x-admin-secret' };
+      if (req.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers });
+      const res = NextResponse.next();
+      for (const [k,v] of Object.entries(headers)) res.headers.set(k,v);
+      return res;
+    }
+  }
   // exact paths only: /api/paper/tick and /api/swing-live/tick advance sessions and stay closed
   if (req.method === 'GET' && GET_ONLY.includes(pathname)) {
     const res = NextResponse.next();
