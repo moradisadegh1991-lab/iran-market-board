@@ -28,6 +28,7 @@ export const FORECAST_ASSETS: {
   { key: 'nim', label: 'نیم سکه', unit: 'toman', group: 'gold' },
   { key: 'rob', label: 'ربع سکه', unit: 'toman', group: 'gold' },
   { key: 'silver', label: 'نقره ۹۹۹', unit: 'toman', group: 'gold' },
+  { key: 'silverOns', label: 'انس جهانی نقره', unit: 'usd', group: 'gold' },
   { key: 'ons', label: 'انس جهانی طلا', unit: 'usd', group: 'gold' },
   { key: 'tse', label: 'شاخص کل بورس', unit: 'point', group: 'tse' },
   { key: 'btc', label: 'بیت‌کوین', unit: 'usd', group: 'crypto' },

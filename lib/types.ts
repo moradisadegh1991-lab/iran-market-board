@@ -165,6 +165,7 @@ export interface CryptoRow {
 }
 
 export interface StockOpportunity {
+  weeklyAction?: 'entry' | 'exit' | 'wait' | null;
   symbol: string;
   name: string;
   sellQueue: boolean | null;

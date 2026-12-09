@@ -1,23 +1,25 @@
 // The longest daily history each source has — TGJU since 2011 (dollar, coins, gold, silver, ounce), Binance ~1000 days
 // (BTC, ETH). Used to score the forecast (rule 59) and to price a purchase on its own day (/api/price-on). Cached
-// 12 h per series (the source changes once a day). Tether's series is the dollar's (lib/series.ts).
+// 12 h per series (the source changes once a day).
 import { cachedSource } from '@/lib/sources/cache';
 import { fetchTgjuHistory, TGJU_SLUGS, type DatedPairs } from '@/lib/sources/history';
 import { fetchDailyCandles } from '@/lib/sources/klines';
 
 export const TGJU_LONG: Record<string, string> = {
   usd: TGJU_SLUGS.usd,
-  usdt: TGJU_SLUGS.usd,
+  usdt: TGJU_SLUGS.usdt,
   coin: TGJU_SLUGS.coin,
   nim: TGJU_SLUGS.nim,
   rob: TGJU_SLUGS.rob,
   g18: TGJU_SLUGS.g18,
   ons: TGJU_SLUGS.ons,
   silver: TGJU_SLUGS.silver,
+  silverOns: TGJU_SLUGS.silverOns,
+  tse: TGJU_SLUGS.tse,
 };
 export const BINANCE_LONG: Record<string, string> = { btc: 'BTC', eth: 'ETH' };
 /** rial for the TGJU rial series, dollars for the ounce and the coins */
-export const LONG_UNIT: Record<string, 'rial' | 'usd'> = { usd: 'rial', usdt: 'rial', coin: 'rial', nim: 'rial', rob: 'rial', g18: 'rial', silver: 'rial', ons: 'usd', btc: 'usd', eth: 'usd' };
+export const LONG_UNIT: Record<string, 'rial' | 'usd'> = { usd: 'rial', usdt: 'rial', coin: 'rial', nim: 'rial', rob: 'rial', g18: 'rial', silver: 'rial', silverOns: 'usd', ons: 'usd', btc: 'usd', eth: 'usd' };
 
 export async function longHistory(key: string): Promise<DatedPairs | null> {
   const slug = TGJU_LONG[key];

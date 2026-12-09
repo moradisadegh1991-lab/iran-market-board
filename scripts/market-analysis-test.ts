@@ -58,6 +58,12 @@ close(row.weekPct, (points.at(-1)!.adjustedClose / points.at(-6)!.adjustedClose 
 close(row.yearLowPct, (points.at(-1)!.adjustedClose / points[0].adjustedClose - 1) * 100);
 const short = summarizeAdjusted({ فولاد: points.slice(-30) }, '2026-12-08');
 assert.equal(short?.فولاد.yearLowPct, null);
+const weekly = { فولاد: { ...adjusted.فولاد, weekly: { asOf: '2026-12-07', action: 'exit' as const } } };
+const liquid = { ...symbol, tno: 1, book: { ...symbol.book!, bidQty: 3, askPrice: 101 } };
+assert.equal(buildStockOpportunities([liquid], weekly, now, 60)[0].weeklyAction, 'exit');
+assert.equal(buildStockOpportunities([symbol], weekly, now, 60)[0].weeklyAction, null);
+assert.equal(buildStockOpportunities([liquid], weekly, now, 360)[0].weeklyAction, null);
+assert.equal(buildStockOpportunities([liquid], adjusted, new Date('2027-01-08'), 60)[0].weeklyAction, null);
 assert.equal(summarizeAdjusted({ فولاد: [{ date: '2026-02-30', adjustedClose: 10 }] }, '2026-12-08'), null);
 assert.equal(buildStockOpportunities([symbol], adjusted, new Date('2026-12-20T06:32:00Z'), 60)[0].weekPct, null);
 console.log('Market analysis: metals, pair comparisons, fresh order book, adjusted coverage OK');

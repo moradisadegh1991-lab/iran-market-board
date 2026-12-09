@@ -1,3 +1,4 @@
+import { tradeEvidence, tradeReading } from './trade-evidence';
 import { isNum, normSymbol, tehranClock, tehranDate } from '../num';
 import type { TseSymbol } from '../sources/brsapi';
 import type { StockOpportunity } from '../types';
@@ -7,6 +8,7 @@ const MAX_SYMBOLS = 450;
 const DAY = 86_400_000;
 
 export interface AdjustedLevels {
+  weekly?: { asOf: string; action: 'entry' | 'exit' | 'wait' };
   asOf: string;
   weekPct: number | null;
   yearLowPct: number | null;
@@ -39,7 +41,10 @@ export function summarizeAdjusted(input: unknown, today: string): Record<string,
     const cutoff = dateMs(asOf) - 365 * DAY;
     const withinYear = ordered.filter(([date]) => dateMs(date) >= cutoff);
     const coversYear = withinYear.length >= 200 && dateMs(ordered[0][0]) <= cutoff + 7 * DAY;
+    const evidence = tradeEvidence(ordered, 7, today, 4);
+    const weekly = tradeReading(evidence, 0.6);
     summaries.set(symbol, {
+      weekly: weekly && evidence.asOf ? { asOf: evidence.asOf, action: weekly.action } : undefined,
       asOf,
       weekPct: week && dateMs(asOf) - dateMs(week[0]) <= 14 * DAY ? (last / week[1] - 1) * 100 : null,
       yearLowPct: coversYear ? (last / Math.min(...withinYear.map(([, close]) => close)) - 1) * 100 : null,
@@ -69,9 +74,14 @@ export function buildStockOpportunities(
     const levels = adjusted && Object.hasOwn(adjusted, symbol.symbol) ? adjusted[symbol.symbol] : null;
     const dataAge = levels ? today - dateMs(levels.asOf) : NaN;
     const recent = dataAge >= 0 && dataAge <= 7 * DAY;
+    const queue = sellQueue(symbol, now, bookAgeSec);
+    const evidence = levels?.weekly;
+    const evidenceAge = evidence?.asOf ? today - dateMs(evidence.asOf) : NaN;
+    const twoSided = queue === false && symbol.tno > 0 && symbol.book!.bidQty > 0 && symbol.book!.askQty > 0;
     return {
+      weeklyAction: twoSided && evidenceAge >= 0 && evidenceAge <= 4 * DAY ? evidence?.action : null,
       symbol: symbol.symbol, name: symbol.name,
-      sellQueue: sellQueue(symbol, now, bookAgeSec),
+      sellQueue: queue,
       weekPct: recent ? levels?.weekPct ?? null : null,
       yearLowPct: recent ? levels?.yearLowPct ?? null : null,
       adjustedAsOf: levels?.asOf ?? null,

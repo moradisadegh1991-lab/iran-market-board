@@ -12,7 +12,9 @@ import { analogPaths, trendFacts } from '@/lib/engine/forecast-why';
 import { pathOutcomes, planRecord, PLAN_FILL, timingDist, timingFrom, type PlanRecord } from '@/lib/engine/forecast-timing';
 import { buildScenario, type ScenarioInput } from '@/lib/engine/scenario';
 import { errMsg } from '@/lib/http';
-import { isNum } from '@/lib/num';
+import { tradeEvidence } from '@/lib/engine/trade-evidence';
+import { SIM_ASSETS } from '@/lib/engine/simulator';
+import { isNum, tehranDate } from '@/lib/num';
 import { buildSeries, loadSeriesInputs } from '@/lib/series';
 import type { DatedPairs } from '@/lib/sources/history';
 import { longHistory } from '@/lib/long-history';
@@ -78,7 +80,11 @@ export async function GET(req: Request) {
     const disp = (v: number) => (meta.unit === 'toman' ? v / 10 : v);
     const prices = s.prices.map(disp);
     const live = snap?.live.items.find((x) => x.key === meta.key);
-    const price = isNum(live?.price) && live!.price! > 0 ? live!.price! : prices[prices.length - 1];
+    const lastDate = s.dates[s.dates.length - 1];
+    const quoteDate = live?.asOf ?? (snap ? tehranDate(new Date(snap.generatedAt)) : null);
+    const useQuote = isNum(live?.price) && live.price > 0 && quoteDate !== null && quoteDate >= lastDate;
+    const price = useQuote ? live.price! : prices[prices.length - 1];
+    const anchorDate = useQuote ? quoteDate : lastDate;
 
     const input: ScenarioInput = {
       key: meta.key,
@@ -93,7 +99,7 @@ export async function GET(req: Request) {
     };
     // the same scenario the /scenarios page shows (it carries the bubble adjustment); else built here
     const shown: AssetScenario | undefined = snap?.scenarios.assets.find((a) => a.key === meta.key && !a.missingReason);
-    const scenario = shown ?? buildScenario(input);
+    const scenario = shown?.price === price ? shown : buildScenario(input);
     if (scenario.missingReason) return NextResponse.json({ error: scenario.missingReason }, { status: 422 });
     const anchor = isNum(scenario.price) && scenario.price > 0 ? scenario.price : price;
     const window = s.prices.length;
@@ -101,7 +107,20 @@ export async function GET(req: Request) {
     // the long history: the ensemble's empirical and pattern readings, and every track record.
     // Never let a slow source push the response past maxDuration — without it the engine alone answers.
     const long = await Promise.race([longHistory(meta.key).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), LONG_BUDGET_MS))]);
-    const hasLong = !!long && long.length > window;
+    const today = meta.group === 'crypto' ? new Date().toISOString().slice(0, 10) : tehranDate();
+    const maxAge = meta.group === 'crypto' || meta.key === 'usdt' ? 2 : 4;
+    const direct = {
+      usd: inputs.maps.tgjuUsd, usdt: inputs.maps.usdtUdf, coin: inputs.maps.tgjuCoin,
+      nim: inputs.maps.tgjuNim, rob: inputs.maps.tgjuRob, g18: inputs.maps.tgjuG18,
+      silver: inputs.maps.tgjuSilver, silverOns: inputs.maps.tgjuSilverOns, ons: inputs.maps.tgjuOns,
+      tse: inputs.maps.tseIdx, btc: inputs.maps.btc, eth: inputs.maps.eth, btc_irt: undefined,
+    }[meta.key];
+    const shortRecord = tradeEvidence([...(direct ?? [])], hz.days, today, maxAge);
+    const longRecord = long && tradeEvidence(long, hz.days, today, maxAge);
+    const evidence = longRecord && (longRecord.asOf ?? '') >= (shortRecord.asOf ?? '') &&
+      (longRecord.windows >= shortRecord.windows || longRecord.asOf !== shortRecord.asOf) ? longRecord : shortRecord;
+    const archiveFresh = !!longRecord?.asOf && longRecord.status !== 'stale';
+    const hasLong = !!long && long.length > window && archiveFresh;
     const useEnsemble = ENSEMBLE_ASSETS.has(meta.key) && hasLong && long!.length >= 600;
 
     let rows: ConeRow[] = Object.values(scenario.rows).filter((r): r is ScenarioRow => !!r);
@@ -159,7 +178,7 @@ export async function GET(req: Request) {
     // «when to buy, when to sell» within the horizon: the lowest and highest point of similar past
     // windows (lib/engine/forecast-timing.ts), and what following such a plan really did before
     let timing: Record<string, unknown> | null = null;
-    if (hasLong && long!.length >= 600) {
+    if (meta.key !== 'tse' && hasLong && long!.length >= 600) {
       const lp = long!.map((p) => p[1]);
       const ld = long!.map((p) => p[0]);
       const feats = es?.feats ?? ensembleSeries(meta.key, long!).feats;
@@ -177,6 +196,8 @@ export async function GET(req: Request) {
         const px = (x: number) => anchor * Math.exp(x);
         timing = {
           fill: f.fill,
+          buyReached: f.buyReached,
+          sellReached: f.sellReached,
           buy: px(f.buyAt),
           buyPct: pctOf(f.buyAt),
           sell: px(f.sellAt),
@@ -194,13 +215,15 @@ export async function GET(req: Request) {
       }
     }
 
-    const now = Date.now();
+    const endOfHistory = Date.parse(anchorDate + 'T12:00:00Z');
+    const now = useQuote && !live.asOf && snap ? Date.parse(snap.generatedAt) : Math.min(Date.now(), endOfHistory);
     const since = now - LOOKBACK[hz.key] * DAY;
     const all = s.dates.map((d, i) => [Date.parse(`${d}T12:00:00Z`), prices[i]] as [number, number]);
-    const history = all.filter(([t]) => t >= since);
+    const history = all.filter(([t]) => t >= since && t < now);
     const warmup = all.filter(([t]) => t < since).slice(-WARM_ROWS);
     history.push([now, anchor]);
 
+    const cost = SIM_ASSETS.find(a => a.key === meta.key)?.cost;
     return NextResponse.json(
       {
         asset: meta.key,
@@ -208,6 +231,9 @@ export async function GET(req: Request) {
         unit: meta.unit,
         horizon: hz,
         anchor,
+        anchorDate,
+        evidence,
+        defaultCostPct: cost !== undefined && meta.key !== 'tse' ? cost * 100 : null,
         now,
         history,
         warmup,
