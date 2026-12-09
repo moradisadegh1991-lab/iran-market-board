@@ -10,6 +10,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { featureMatrix, forwardIndex } from '../lib/engine/forecast-model';
 import { followPlan, pathOutcomes, planRecord, PLAN_FILL, timingAt, timingDist, timingFrom } from '../lib/engine/forecast-timing';
+import { tradeEvidence, tradeReading } from '../lib/engine/trade-evidence';
 import { addMark, addTrend, coneAt, emptyDrawing, normalizeDrawings, probBelow, readouts, removeItem, trendAt } from '../lib/forecast-draw';
 
 let n = 0;
@@ -191,5 +192,41 @@ if (fs.existsSync(`${CACHE}/daily-usd.json`)) {
     console.log(`  ${k.padEnd(5)} ${cells.join(' · ')}`);
   }
 }
+
+ok('trade readings use completed disjoint windows, next-close entry, two-sided costs and dated observations', () => {
+  const N = 225;
+  const rows: [string, number][] = Array.from({ length: N }, (_, i) => [isoAt(i), 100 * 1.01 ** i]);
+  const e = tradeEvidence(rows, 7, isoAt(N), 2);
+  assert.equal(e.windows, Math.floor((N - 1 - 49) / 7));
+  close(e.distribution!.median, 1.01 ** 6);
+  assert.equal(tradeReading(e, 0.4)?.indication, 'entry');
+  assert.equal(tradeReading(e, 5)?.action, 'wait');
+  assert.equal(tradeReading(e, null), null);
+  assert.equal(tradeReading(e, 0.4)?.action, 'wait', 'passive uptrend offers no timing edge');
+  const replay = Array.from({ length: 12 }, (_, i) => i % 2 ?
+    { trend: -1, lowerMedian: 0.9, upperMedian: 0.9, move: 0.9 } : { trend: 1, lowerMedian: 1.1, upperMedian: 1.1, move: 1.1 });
+  assert.equal(tradeReading({ ...e, replay }, 0.4)?.action, 'entry');
+  assert.equal(tradeReading({ ...e, replay: replay.slice(1) }, 0.4)?.action, 'wait');
+  const falling = tradeEvidence(rows.map(([d, p]) => [d, 1 / p]), 7, isoAt(N), 2);
+  assert.equal(tradeReading(falling, 0.4)?.indication, 'exit');
+  assert.equal(tradeReading(falling, 5)?.action, 'wait');
+  assert.deepEqual(tradeEvidence([...rows, [isoAt(N), 1], [isoAt(N + 1), 1]], 7, isoAt(N), 2), e);
+  assert.equal(tradeEvidence(rows, 7, isoAt(N + 3), 2).status, 'stale');
+  assert.equal(tradeEvidence(rows, 90, isoAt(N), 2).status, 'short');
+  assert.equal(tradeEvidence(rows.filter((_, i) => i < 180 || i > 211), 7, isoAt(N), 2).status, 'short');
+});
+
+ok('clamping limits changes their historical reach; ties count on both sides', () => {
+  const { dates, prices } = walk(800, 4, 0, 0.01);
+  function forecast(p: number[]) {
+    const fwd = forwardIndex(dates, 7);
+    return timingAt(dates, p, fwd, pathOutcomes(dates, p, fwd), 799, { only: 'empirical' })!;
+  }
+  close(forecast(prices).buyReached, 0);
+  close(forecast(prices.map(v => 1 / v)).sellReached, 0);
+  const f = forecast(prices.map(() => 100));
+  close(f.buyReached, 1);
+  close(f.sellReached, 1);
+});
 
 console.log(`\ntiming: ${n} checks OK`);

@@ -111,6 +111,12 @@ class Sorted {
     for (let k = 0; k < this.v.length; k++) if (this.c[k] >= p - 1e-12) return this.v[k];
     return this.v.length ? this.v[this.v.length - 1] : NaN;
   }
+  /** P(x ≥ v), including all mass at the sell limit. */
+  atLeast(v: number): number {
+    let below = 0;
+    for (let k = 0; k < this.v.length && this.v[k] < v; k++) below = this.c[k];
+    return this.v.length ? 1 - below : 0;
+  }
   /** P(x ≤ v) */
   cdf(v: number): number {
     let p = 0;
@@ -135,6 +141,8 @@ export interface TimingForecast {
   /** sell limit (≥ 0) reached with probability `fill` */
   sellAt: number;
   fill: number;
+  buyReached: number;
+  sellReached: number;
   /** how many past windows the numbers stand on (empirical, analog) */
   n: { empirical: number; analog: number };
 }
@@ -187,6 +195,8 @@ export function timingDist(dates: string[], prices: number[], fwd: Int32Array, o
 
 /** The forecast read from a distribution at a fill probability. */
 export function timingFrom(d: TimingDist, fill = PLAN_FILL): TimingForecast {
+  const buyAt = Math.min(0, d.low.q(fill));
+  const sellAt = Math.max(0, d.high.q(1 - fill));
   return {
     days: d.days,
     low: [d.low.q(0.25), d.low.q(0.5), d.low.q(0.75)],
@@ -195,8 +205,9 @@ export function timingFrom(d: TimingDist, fill = PLAN_FILL): TimingForecast {
     highDay: d.highDay.q(0.5),
     pDip: d.low.cdf(-1e-9),
     // the buy limit: P(low ≤ limit) = fill, never above today; the sell limit mirrors it
-    buyAt: Math.min(0, d.low.q(fill)),
-    sellAt: Math.max(0, d.high.q(1 - fill)),
+    buyAt, sellAt,
+    buyReached: d.low.cdf(buyAt),
+    sellReached: d.high.atLeast(sellAt),
     fill,
     n: d.n,
   };

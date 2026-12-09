@@ -10,6 +10,8 @@ import { fmtPct, fmtPrice } from '@/lib/num';
 import type { HorizonKey, ScenarioRow } from '@/lib/types';
 import type { ConeT, DrawTool } from './ForecastChart';
 import IndicatorChips from './IndicatorChips';
+import ForecastTrade from './ForecastTrade';
+import type { TradeEvidence } from '@/lib/engine/trade-evidence';
 import ForecastWhy from './ForecastWhy';
 import type { AnalogPath, TrendFacts } from '@/lib/engine/forecast-why';
 import { fmtDateFa } from './finance/kit';
@@ -26,6 +28,9 @@ export interface ForecastData {
   unit: 'toman' | 'usd' | 'point';
   horizon: { key: HorizonKey; label: string; days: number };
   anchor: number;
+  anchorDate?: string;
+  evidence?: TradeEvidence;
+  defaultCostPct?: number | null;
   history: [number, number][];
   cone: (ConeT & { day: number })[];
   row: ScenarioRow | null;
@@ -68,6 +73,8 @@ export interface PlanRecord {
 }
 export interface Timing {
   fill: number;
+  buyReached?: number;
+  sellReached?: number;
   buy: number;
   buyPct: number;
   sell: number;
@@ -200,7 +207,7 @@ export default function ForecastPanel({
             </h2>
             {shown ? (
               <p className="chart-last">
-                <span className="num">{fmt(shown.anchor)}</span> <small>{unit} · امروز</small>
+                <span className="num">{fmt(shown.anchor)}</span> <small>{unit}{shown.anchorDate ? ` · ${fmtDateFa(shown.anchorDate)}` : ''}</small>
               </p>
             ) : null}
           </div>
@@ -324,6 +331,7 @@ export default function ForecastPanel({
           </div>
         ) : null}
 
+        {shown?.evidence && state === 'ok' && <ForecastTrade key={asset} evidence={shown.evidence} costPct={shown.defaultCostPct ?? null} index={asset === 'tse'} />}
         {tm && state !== 'error' ? <details className="forecast-detail"><summary>سناریوی زمان‌بندی و کارنامهٔ آن</summary><TimingBox t={tm} fmt={fmt} unit={unit} hLabel={hLabel} /></details> : null}
 
         {shown && state !== 'error' ? (
@@ -409,7 +417,7 @@ function readoutText(r: Readout, fmt: (v: number) => string, unit: string): Reac
 /** «When to buy, when to sell» as the engine reads it — with what following it really did before. */
 function TimingBox({ t, fmt, unit, hLabel }: { t: Timing; fmt: (v: number) => string; unit: string; hLabel: string }) {
   const r = t.record;
-  const fill = `${Math.round(t.fill * 100).toLocaleString('fa-IR')}٪`;
+
   return (
     <div className="fc-timing" data-testid="fc-timing">
       <h3>زمان خرید و فروش از نگاه موتور</h3>
@@ -426,14 +434,14 @@ function TimingBox({ t, fmt, unit, hLabel }: { t: Timing; fmt: (v: number) => st
           <dd>
             <span className="num">{fmt(t.buy)}</span> <small className="num">({fmtPct(t.buyPct, 1)})</small>
           </dd>
-          <dd className="muted small">در {fill} دوره‌های مشابه قیمت به آن رسید</dd>
+          <dd className="muted small">{t.buyReached != null ? `در ${pctFa(t.buyReached * 100)} دوره‌های مشابه، قیمت پایانی به این سطح رسید` : 'فراوانی تاریخی ناموجود'}</dd>
         </div>
         <div>
           <dt>هدف فروش</dt>
           <dd>
             <span className="num">{fmt(t.sell)}</span> <small className="num">({fmtPct(t.sellPct, 1)})</small>
           </dd>
-          <dd className="muted small">در {fill} دوره‌های مشابه قیمت به آن رسید</dd>
+          <dd className="muted small">{t.sellReached != null ? `در ${pctFa(t.sellReached * 100)} دوره‌های مشابه، قیمت پایانی به این سطح رسید` : 'فراوانی تاریخی ناموجود'}</dd>
         </div>
       </dl>
       {r ? (

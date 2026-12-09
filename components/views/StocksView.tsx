@@ -40,6 +40,11 @@ function QueueScreen({ opportunities, generatedAt }: { opportunities: StockOppor
     .sort((a, b) => val(a.yearLowPct, Infinity) - val(b.yearLowPct, Infinity) || a.symbol.localeCompare(b.symbol, 'fa'));
   const pct = (value: number | null) => isNum(value) ? <Pct v={value} /> : 'ناموجود';
 
+  const weeklyView = (row: StockOpportunity) => {
+    if (!queueAvailable || !row.weeklyAction) return 'ناموجود';
+    return { entry: 'بررسی ورود', exit: 'بررسی کاهش موقعیت', wait: 'صبر' }[row.weeklyAction];
+  };
+
   return (
     <section className="panel pad" aria-labelledby="queue-screen">
       <header className="digest-head"><h2 id="queue-screen">غربال صف فروش و کف یک‌ساله</h2></header>
@@ -54,6 +59,7 @@ function QueueScreen({ opportunities, generatedAt }: { opportunities: StockOppor
           { key: 'all', label: 'همه' }, { key: '5', label: 'تا ۵٪' }, { key: '10', label: 'تا ۱۰٪' }, { key: '20', label: 'تا ۲۰٪' },
         ]} />
       </FilterBar>
+      <p className="small muted">نظر هفتگی با فرض هزینهٔ ۰٫۶٪ در هر طرف و مقایسه با نگهداری محاسبه می‌شود. این ارزیابی به تاریخچهٔ تعدیل‌شده، دست‌کم ۱۲ دورهٔ مشابه و دفتر سفارش تازه با خریدار و فروشنده نیاز دارد.</p>
       {!queueAvailable || !opportunities.some((row) => row.sellQueue !== null) ? (
         <p className="small muted">دفتر سفارش تازه در دسترس نیست.</p>
       ) : null}
@@ -64,11 +70,12 @@ function QueueScreen({ opportunities, generatedAt }: { opportunities: StockOppor
         <div className="table-scroll">
           {eligible.length > 25 ? <p className="small muted">نمایش ۲۵ از {fmtInt(eligible.length)} نماد</p> : null}
           <table className="t sticky-first">
-            <thead><tr><th scope="col">نماد</th><th scope="col">صف فروش</th><th scope="col">۵ جلسه</th><th scope="col">فاصله از کف</th><th scope="col">تاریخ پایانی</th></tr></thead>
+            <thead><tr><th scope="col">نماد</th><th scope="col">صف فروش</th><th scope="col">نظر هفتگی</th><th scope="col">۵ جلسه</th><th scope="col">فاصله از کف</th><th scope="col">تاریخ پایانی</th></tr></thead>
             <tbody>{eligible.slice(0, 25).map((row) => (
               <tr key={row.symbol}>
                 <th scope="row" className="sym">{row.symbol}<small>{row.name}</small></th>
                 <td>{!queueAvailable || row.sellQueue === null ? 'ناموجود' : row.sellQueue ? 'دارد' : 'ندارد'}</td>
+                <td>{weeklyView(row)}</td>
                 <td>{pct(row.weekPct)}</td>
                 <td>{pct(row.yearLowPct)}</td>
                 <td>{row.adjustedAsOf ? isoToJalaliLabel(row.adjustedAsOf) : 'ناموجود'}</td>
