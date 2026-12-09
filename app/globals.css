@@ -907,3 +907,13 @@ ol.list { counter-reset: n; }
 @media (max-width: 650px) { .forecast-brief { grid-template-columns: 1fr; } .forecast-methods { grid-template-columns: 1fr; } .forecast-methods strong { display: inline-block; margin: 2px 0; } }
 .forecast-indicators { width: 100%; }
 .forecast-indicators > summary { min-height: 44px; padding: 10px 0; color: var(--teal); font-weight: 700; cursor: pointer; }
+
+.analyst-summary, .analyst-model { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: 1rem; }
+.analyst-summary h3 { margin: 0; }
+.analyst-summary span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.analyst-levels { display: grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap: .75rem; }
+.analyst-levels div { border-inline-start: 3px solid; padding-inline-start: .7rem; }
+.analyst-levels dd { margin: .25rem 0; font-weight: 700; }
+.analyst-model div { flex-basis: 100%; }
+
+.analyst-summary [data-focus=true], .analyst-levels [data-focus=true] { background: var(--teal-soft); border-radius: .25rem; }

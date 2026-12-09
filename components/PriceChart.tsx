@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import type { IChartApi, ISeriesApi, SeriesType, Time, UTCTimestamp, WhitespaceData, LineData } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, SeriesType, Time, UTCTimestamp, WhitespaceData, LineData } from 'lightweight-charts';
+import type { ChartLevel } from '@/lib/engine/chart-analyst';
 import { IND_COLOR, type IndicatorLines } from '@/lib/indicators';
 
 const faTime = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone: 'Asia/Tehran', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -26,6 +27,9 @@ export default function PriceChart({
   rising,
   decimals,
   lines,
+  levels,
+  focus,
+  breakout,
 }: {
   points: [number, number][];
   intraday: boolean;
@@ -33,11 +37,15 @@ export default function PriceChart({
   decimals: number;
   /** indicator lines (lib/indicators.ts), aligned with `points` */
   lines?: IndicatorLines | null;
+  levels?: ChartLevel[];
+  focus?: string[];
+  breakout?: 'up' | 'down';
 }) {
   const host = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const lwRef = useRef<Lw | null>(null);
   const seriesRef = useRef<ISeriesApi<'Area'> | null>(null);
+  const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const indRef = useRef<ISeriesApi<SeriesType>[]>([]);
   const intradayRef = useRef(intraday);
   const decimalsRef = useRef(decimals);
@@ -80,6 +88,8 @@ export default function PriceChart({
     })();
     return () => {
       disposed = true;
+      markersRef.current?.detach();
+      markersRef.current = null;
       chartRef.current?.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -99,18 +109,43 @@ export default function PriceChart({
     s.applyOptions({ lineColor: color, topColor: rising ? 'rgba(17,122,69,.22)' : 'rgba(184,58,47,.2)', bottomColor: 'rgba(255,255,255,0)', priceFormat: { type: 'price', precision: decimals, minMove: 1 / 10 ** decimals } });
     s.setData(toData(points) as LineData<Time>[]);
 
+    markersRef.current?.detach();
+    markersRef.current = null;
+    if (breakout && points.length) {
+      const up = breakout === 'up';
+      markersRef.current = lw.createSeriesMarkers(s, [{ time: Math.floor(points.at(-1)![0] / 1000) as UTCTimestamp,
+        position: up ? 'belowBar' : 'aboveBar', shape: up ? 'arrowUp' : 'arrowDown',
+        color: up ? '#117a45' : '#b83a2f', text: up ? 'شکست مقاومت' : 'شکست حمایت' }]);
+    }
+
     // indicators: rebuilt from scratch on every change (a handful of series)
     for (const x of indRef.current) chart.removeSeries(x);
     indRef.current = [];
     const line = { lineWidth: 1 as const, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
     for (const o of lines?.overlays ?? []) {
-      const x = chart.addSeries(lw.LineSeries, { ...line, color: o.color, lineStyle: o.dashed ? lw.LineStyle.Dashed : lw.LineStyle.Solid, priceFormat: { type: 'price', precision: decimals, minMove: 1 / 10 ** decimals } });
+      const x = chart.addSeries(lw.LineSeries, { ...line, lineWidth: focus?.includes(o.key) ? 3 : 1, color: o.color, lineStyle: o.dashed ? lw.LineStyle.Dashed : lw.LineStyle.Solid, priceFormat: { type: 'price', precision: decimals, minMove: 1 / 10 ** decimals } });
       x.setData(toData(o.points));
+      indRef.current.push(x);
+    }
+    // A one-point series includes the level in the scale while its price line labels the guide.
+    const guides = new Map<number, ChartLevel & { highlighted: boolean }>();
+    for (const level of levels ?? []) {
+      const other = guides.get(level.value);
+      guides.set(level.value, { ...level, label: other ? other.label + ' / ' + level.label : level.label,
+        highlighted: !!other?.highlighted || !!focus?.includes(level.key) });
+    }
+    for (const level of guides.values()) {
+      if (!points.length) continue;
+      const x = chart.addSeries(lw.LineSeries, { ...line, color: level.color,
+        priceFormat: { type: 'price', precision: decimals, minMove: 1 / 10 ** decimals } });
+      x.setData(toData([[points[points.length - 1][0], level.value]]));
+      x.createPriceLine({ price: level.value, color: level.color, lineWidth: level.highlighted ? 3 : 1,
+        lineStyle: lw.LineStyle.Dashed, axisLabelVisible: true, title: level.label });
       indRef.current.push(x);
     }
     let pane = 1;
     if (lines?.rsi) {
-      const x = chart.addSeries(lw.LineSeries, { ...line, lineWidth: 2, color: IND_COLOR.rsi, lastValueVisible: true, priceFormat: { type: 'price', precision: 0, minMove: 1 } }, pane);
+      const x = chart.addSeries(lw.LineSeries, { ...line, lineWidth: focus?.includes('rsi') ? 3 : 2, color: IND_COLOR.rsi, lastValueVisible: true, priceFormat: { type: 'price', precision: 0, minMove: 1 } }, pane);
       x.setData(toData(lines.rsi));
       x.createPriceLine({ price: 70, color: '#B83A2F', lineWidth: 1, lineStyle: lw.LineStyle.Dotted, axisLabelVisible: true, title: '' });
       x.createPriceLine({ price: 30, color: '#117A45', lineWidth: 1, lineStyle: lw.LineStyle.Dotted, axisLabelVisible: true, title: '' });
@@ -134,7 +169,7 @@ export default function PriceChart({
     chart.timeScale().fitContent();
   }
 
-  useEffect(apply, [points, intraday, rising, decimals, lines]);
+  useEffect(apply, [points, intraday, rising, decimals, lines, levels, focus, breakout]);
 
   const panes = (lines?.rsi ? 1 : 0) + (lines?.macd ? 1 : 0);
   return <div ref={host} className={`chart-host${panes ? ` with-panes-${panes}` : ''}`} dir="ltr" role="img" aria-label="نمودار قیمت" />;

@@ -145,7 +145,7 @@ export default function StocksView() {
                       {rows.map((r) => (
                         <tr key={r.symbol}>
                           <th scope="row" className="sym">
-                            <span className="rank num">{fmtInt(r.rank)}</span> {r.symbol}
+                            <span className="rank num">{fmtInt(r.rank)}</span> <Link href={`/charts?mode=analyst&asset=${encodeURIComponent('stock:' + r.symbol)}`}>{r.symbol}</Link>
                             <small>{r.name}{r.sector ? `، ${r.sector}` : ''}</small>
                           </th>
                           <td className="num">{fmtInt(r.price)}</td>

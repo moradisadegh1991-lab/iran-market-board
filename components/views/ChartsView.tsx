@@ -10,6 +10,7 @@ import { FORECAST_ASSETS, FORECAST_HORIZONS } from '@/lib/forecast-meta';
 import { computeIndicators, indicatorEvidence, INDICATORS, readings, type IndicatorKey } from '@/lib/indicators';
 import IndicatorChips from '../IndicatorChips';
 import { INDICATOR_LAST_KEY, validIndicators } from '@/lib/indicator-presets';
+import ChartAnalyst from '../ChartAnalyst';
 import ForecastPanel from '../ForecastPanel';
 import { useSnapshot } from '../SnapshotProvider';
 import { Chips, FilterBar, PageHead } from '../ui';
@@ -36,18 +37,20 @@ const CORE = [
 ];
 const UNIT: Record<string, string> = { toman: 'تومان', usd: 'دلار', point: 'واحد' };
 
-type Mode = 'price' | 'forecast';
+type Mode = 'price' | 'forecast' | 'analyst';
 const isForecastAsset = (a: string | null) => FORECAST_ASSETS.some((x) => x.key === a);
 
 export default function ChartsView() {
   const params = useSearchParams();
-  const [mode, setMode] = useState<Mode>(params.get('mode') === 'forecast' ? 'forecast' : 'price');
+  const [mode, setMode] = useState<Mode>(params.get('mode') === 'analyst' ? 'analyst' : params.get('mode') === 'forecast' ? 'forecast' : 'price');
   const [fAsset, setFAsset] = useState(() => (isForecastAsset(params.get('asset')) ? params.get('asset')! : 'usd'));
   const [fH, setFH] = useState(() => (FORECAST_HORIZONS.some((h) => h.key === params.get('h')) ? params.get('h')! : 'm1'));
   const { snap } = useSnapshot();
   const alts = useMemo(() => (snap?.scenarios.assets ?? []).filter((a) => a.group === 'alt').map((a) => ({ key: `cg:${a.key.slice(4)}`, label: a.symbol ?? a.label })), [snap]);
   const assets = [...CORE, ...alts];
   const [asset, setAsset] = useState(params.get('asset') ?? 'usd');
+  const [analystAsset, setAnalystAsset] = useState(params.get('asset') ?? 'btc');
+  const [stock, setStock] = useState('');
   const [tf, setTf] = useState<Timeframe>((params.get('tf') as Timeframe) ?? '1m');
   const [ind, setInd] = useState<IndicatorKey[]>(() => (params.get('ind') ?? '').split(',').filter((k): k is IndicatorKey => INDICATORS.some((x) => x.key === k)));
   const [indReady, setIndReady] = useState(false);
@@ -87,11 +90,11 @@ export default function ChartsView() {
 
   useEffect(() => {
     if (!indReady) return;
-    const url = mode === 'price'
+    const url = mode === 'analyst' ? `/charts?mode=analyst&asset=${encodeURIComponent(analystAsset)}` : mode === 'price'
       ? `/charts?asset=${encodeURIComponent(asset)}&tf=${tf}&ind=${ind.join(',')}`
       : `/charts?mode=forecast&asset=${encodeURIComponent(fAsset)}&h=${fH}&ind=${ind.join(',')}`;
     window.history.replaceState(null, '', url);
-  }, [asset, tf, mode, fAsset, fH, ind, indReady]);
+  }, [asset, tf, mode, fAsset, fH, ind, indReady, analystAsset]);
 
   const lines = useMemo(() => (data && ind.length && data.points.length >= 2 ? computeIndicators(data.points, data.warmup ?? [], ind) : null), [data, ind]);
   const said = useMemo(() => (data && lines ? readings(data.points, lines) : []), [data, lines]);
@@ -103,6 +106,7 @@ export default function ChartsView() {
     // carry the asset across when both sections have it
     if (m === 'forecast' && isForecastAsset(asset)) setFAsset(asset);
     if (m === 'price' && CORE.some((c) => c.key === fAsset)) setAsset(fAsset);
+    if (m === 'analyst') setAnalystAsset(mode === 'forecast' ? fAsset : asset);
     setMode(m);
   };
 
@@ -116,6 +120,7 @@ export default function ChartsView() {
       <PageHead title="نمودار قیمت">
         {mode === 'price'
           ? 'دارایی و بازه زمانی را انتخاب کنید. روی نمودار انگشت یا نشانگر را حرکت دهید تا قیمت هر لحظه را ببینید.'
+          : mode === 'analyst' ? 'نمودار روزانه، روند بازار و سناریوی مشروط ورود یا خروج را بررسی کنید.'
           : 'محدوده محتمل قیمت در هفته، ماه، سه ماه و سال آینده، با کارنامه همین روش در گذشته. روی نمودار انگشت بکشید تا محدوده هر روز را ببینید.'}
       </PageHead>
       <div className="seg chart-mode" role="group" aria-label="نوع نمودار">
@@ -125,8 +130,22 @@ export default function ChartsView() {
         <button aria-pressed={mode === 'forecast'} onClick={() => switchMode('forecast')}>
           پیش‌بینی
         </button>
+        <button aria-pressed={mode === 'analyst'} onClick={() => mode !== 'analyst' && switchMode('analyst')}>تحلیل‌گر هوشمند</button>
       </div>
-      {mode === 'forecast' ? (
+      {mode === 'analyst' ? <>
+        <FilterBar>
+          <label>دارایی <select value={analystAsset} onChange={e => setAnalystAsset(e.target.value)}>
+            {![...assets, ...FORECAST_ASSETS, { key: 'silverOns' }].some(a => a.key === analystAsset) && <option value={analystAsset}>{analystAsset.replace(/^stock:/, '')}</option>}
+            {[...new Map([...CORE, ...FORECAST_ASSETS, { key: 'silverOns', label: 'انس جهانی نقره' }, ...alts].map(a => [a.key, a])).values()].map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
+          </select></label>
+          <form onSubmit={e => { e.preventDefault(); if (stock.trim()) setAnalystAsset('stock:' + stock.trim()); }}>
+            <label>نماد بورس <input list="analyst-symbols" value={stock} maxLength={40} onChange={e => setStock(e.target.value)} placeholder="مثلاً فولاد" /></label>
+            <datalist id="analyst-symbols">{snap?.stocks.rows.map(r => <option key={r.symbol} value={r.symbol} />)}</datalist>
+            <button type="submit" className="linkish" disabled={!stock.trim()}>نمایش نماد</button>
+          </form>
+        </FilterBar>
+        <ChartAnalyst key={analystAsset} asset={analystAsset} />
+      </> : mode === 'forecast' ? (
         <ForecastPanel
           asset={fAsset}
           horizon={fH}

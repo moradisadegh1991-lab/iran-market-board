@@ -36,7 +36,7 @@ export function rsi(p: number[], period = 14): number | null {
     gain = (gain * (period - 1) + Math.max(d, 0)) / period;
     loss = (loss * (period - 1) + Math.max(-d, 0)) / period;
   }
-  if (loss === 0) return 100;
+  if (loss === 0) return gain === 0 ? 50 : 100;
   return 100 - 100 / (1 + gain / loss);
 }
 
@@ -68,7 +68,7 @@ export function rsiSeries(p: number[], period = 14): (number | null)[] {
   }
   gain /= period;
   loss /= period;
-  const val = () => (loss === 0 ? 100 : 100 - 100 / (1 + gain / loss));
+  const val = () => loss > 0 ? 100 - 100 / (1 + gain / loss) : gain > 0 ? 100 : 50;
   out[period] = val();
   for (let i = period + 1; i < p.length; i++) {
     const d = p[i] - p[i - 1];
