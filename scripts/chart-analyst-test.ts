@@ -5,12 +5,12 @@ import { readStockArchive } from '../lib/sources/shakhesban';
 import { analystChart, validAnalystAsset } from '../lib/analyst-data';
 import { GET, POST } from '../app/api/chart/analyst/route';
 import { kv, storeMode } from '../lib/store';
-import { tehranDate } from '../lib/num';
+import { lastExpectedClose, tehranDate } from '../lib/num';
 import type { DatedPairs } from '../lib/sources/history';
 
 async function main() {
   assert.equal(storeMode, 'memory', 'run against a local in-memory store');
-  const end = Date.parse(tehranDate());
+  const end = Date.parse(lastExpectedClose(tehranDate(), true)) + 86400000;
   const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
   const rows: DatedPairs = Array.from({ length: 80 }, (_, i) => [iso(end - (80 - i) * 86400000), 100 + i]);
   const stock: AnalystAsset = { key: 'stock:فولاد', label: 'فولاد', unit: 'تومان', source: 'نمونه' };

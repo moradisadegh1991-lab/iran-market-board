@@ -19,7 +19,7 @@ export function analyzeCloses(rows: DatedPairs, asset: AnalystAsset, today: stri
   const prices = points.map(p => p[1]);
   const last = prices.at(-1) ?? null;
   const data = { asset, asOf, last, points };
-  const maxAge = /^(btc$|eth$|usdt$|cg:)/.test(asset.key) ? 2 : 4;
+  const maxAge = /^(btc$|eth$|usdt$|cg:|pair:)/.test(asset.key) ? 2 : 4;
   let reason = '';
   if (!asOf) reason = 'قیمت پایانی معتبری برای این دارایی در دسترس نیست.';
   else if (points.length < 50) reason = `از ۵۰ قیمت پایانی لازم برای طرح معامله، ${points.length.toLocaleString('fa-IR')} قیمت در دسترس است.`;

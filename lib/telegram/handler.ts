@@ -1,3 +1,4 @@
+import { growthMessage } from './growth';
 import { kv } from '@/lib/store';
 import { getSnapshot } from '@/lib/snapshot';
 import { baseUrl } from '@/lib/auth';
@@ -10,8 +11,9 @@ import type { Profile, Snapshot } from '@/lib/types';
 
 export const SUBS_KEY = 'tg:subscribers';
 
-type Route = { match: RegExp; build?: (s: Snapshot) => string[]; special?: 'shops' | 'start' | 'stop' | 'dashboard' | 'help' | 'live' | 'live_on' | 'live_off' | 'live_stop' };
+type Route = { match: RegExp; build?: (s: Snapshot) => string[]; special?: 'growth' | 'shops' | 'start' | 'stop' | 'dashboard' | 'help' | 'live' | 'live_on' | 'live_off' | 'live_stop' };
 const ROUTES: Route[] = [
+  { match: /^\/growth\b/, special: 'growth' },
   { match: /^\/live_on\b/, special: 'live_on' },
   { match: /^\/live_off\b/, special: 'live_off' },
   { match: /^\/live_stop\b|پایان معامله/, special: 'live_stop' },
@@ -38,6 +40,7 @@ const HELP = [
   '/prices قیمت لحظه‌ای',
   '/scenarios بدترین و بهترین سناریوی قیمت در ۶ افق',
   '/risk ریسک خرید، نگهداری و فروش در ۶ افق',
+  '/growth دیده‌بان روزانهٔ شروع رشد',
   '/crypto ده کوین با مومنتوم قوی',
   '/meme ده میم‌کوین با مومنتوم قوی',
   '/stocks ده سهم بورس و فرابورس',
@@ -68,6 +71,10 @@ export async function handleUpdate(update: any): Promise<void> {
   const route = ROUTES.find((r) => r.match.test(text));
   if (!route) {
     await safeSend(chatId, [HELP], true);
+    return;
+  }
+  if (route.special === 'growth') {
+    await safeSend(chatId, [await growthMessage().catch(() => 'دریافت دیده‌بان امروز ممکن نشد.')], true);
     return;
   }
   if (route.special === 'shops') {
@@ -137,8 +144,11 @@ export async function handleUpdate(update: any): Promise<void> {
 }
 
 export async function broadcast(opts: { toSubscribers?: boolean; toChannel?: boolean; profile?: Profile } = {}) {
-  const snap = await getSnapshot({ force: true });
-  const messages = fullReport(snap);
+  const [marketMessages, growth] = await Promise.all([
+    getSnapshot({ force: true }).then(fullReport).catch(() => ['دریافت سایر بخش‌های گزارش بازار ممکن نشد.']),
+    growthMessage().catch(() => 'دریافت دیده‌بان امروز ممکن نشد.'),
+  ]);
+  const messages = [growth, ...marketMessages];
   const targets: string[] = [];
   if (opts.toChannel !== false && process.env.TELEGRAM_CHANNEL_ID) targets.push(process.env.TELEGRAM_CHANNEL_ID);
   if (opts.toSubscribers !== false) targets.push(...(await kv.smembers(SUBS_KEY)));
