@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import { WATCH_COINS } from '@/lib/growth-universe';
 import { fmtPct, fmtPrice, isNum } from '@/lib/num';
 import type { ChartData, Timeframe } from '@/lib/chart';
 import { FORECAST_ASSETS, FORECAST_HORIZONS } from '@/lib/forecast-meta';
@@ -132,11 +133,12 @@ export default function ChartsView() {
         </button>
         <button aria-pressed={mode === 'analyst'} onClick={() => mode !== 'analyst' && switchMode('analyst')}>تحلیل‌گر هوشمند</button>
       </div>
+      <p><Link className="linkish" href="/growth">دیده‌بان روزانهٔ شروع رشد ←</Link></p>
       {mode === 'analyst' ? <>
         <FilterBar>
           <label>دارایی <select value={analystAsset} onChange={e => setAnalystAsset(e.target.value)}>
-            {![...assets, ...FORECAST_ASSETS, { key: 'silverOns' }].some(a => a.key === analystAsset) && <option value={analystAsset}>{analystAsset.replace(/^stock:/, '')}</option>}
-            {[...new Map([...CORE, ...FORECAST_ASSETS, { key: 'silverOns', label: 'انس جهانی نقره' }, ...alts].map(a => [a.key, a])).values()].map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
+            {![...assets, ...WATCH_COINS, ...FORECAST_ASSETS, { key: 'silverOns' }].some(a => a.key === analystAsset) && <option value={analystAsset}>{analystAsset.replace(/^stock:/, '')}</option>}
+            {[...new Map([...CORE, ...WATCH_COINS, ...FORECAST_ASSETS, { key: 'silverOns', label: 'انس جهانی نقره' }, ...alts].map(a => [a.key, a])).values()].map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
           </select></label>
           <form onSubmit={e => { e.preventDefault(); if (stock.trim()) setAnalystAsset('stock:' + stock.trim()); }}>
             <label>نماد بورس <input list="analyst-symbols" value={stock} maxLength={40} onChange={e => setStock(e.target.value)} placeholder="مثلاً فولاد" /></label>

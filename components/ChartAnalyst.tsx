@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import type { AnalystChart } from '@/lib/engine/chart-analyst';
-import { computeIndicators } from '@/lib/indicators';
+import { computeIndicators, type IndicatorKey } from '@/lib/indicators';
 import { isoToJalaliLabel } from '@/lib/jalali';
 
 const PriceChart = dynamic(() => import('./PriceChart'), { ssr: false });
@@ -50,9 +50,12 @@ function Analysis({ report }: { report: Report }) {
   const { technical: t, asset, points } = chart;
   const visible = useMemo(() => points.slice(-75), [points]);
   const lines = useMemo(() => {
-    if (!t) return null;
-    const v = computeIndicators(visible, points.slice(0, -75), ['ema20', 'ema50', 'rsi']);
-    v.overlays.push({ key: 'trend', label: 'روند ۲۰ جلسه', color: '#33466f', dashed: true, points: t.trendLine });
+    const keys: IndicatorKey[] = [];
+    if (points.length >= 15) keys.push('rsi');
+    if (points.length >= 20) keys.push('ema20');
+    if (points.length >= 50) keys.push('ema50');
+    const v = computeIndicators(visible, points.slice(0, -75), keys);
+    if (t) v.overlays.push({ key: 'trend', label: 'روند ۲۰ جلسه', color: '#33466f', dashed: true, points: t.trendLine });
     return v;
   }, [t, points, visible]);
   const plan = t?.plan;
@@ -64,6 +67,10 @@ function Analysis({ report }: { report: Report }) {
     {points.length >= 2 && <PriceChart points={visible} intraday={false} decimals={chart.last! < 1 ? Math.min(12, Math.max(4, 3 - Math.floor(Math.log10(chart.last!)))) : chart.last! < 1000 ? 2 : 0}
       rising={visible.at(-1)![1] >= visible[0][1]} lines={lines} levels={t?.levels} focus={focus} breakout={plan?.crossed ? (up ? 'up' : 'down') : undefined} />}
     {chart.reason && <p className="banner warn">{chart.reason}</p>}
+    {!t && lines.rsi && <div className="analyst-summary"><b>اندیکاتورهای تاریخی</b>
+      <span dir="ltr">RSI (14) · {fmt(lines.rsi.at(-1)![1]!)}</span>
+      {lines.overlays.map(line => <span key={line.key}>{line.label} · {fmt(line.points.at(-1)![1]!)}</span>)}
+    </div>}
     {t && <>
       <div className="analyst-summary"><h3 data-focus={focus.includes('trend')}>{trendName[t.trend]}</h3><span data-focus={focus.includes('rsi')} dir="ltr">RSI (14) · {fmt(t.rsi)}</span>
         <span data-focus={focus.includes('ema20')} dir="ltr">EMA 20 · {fmt(t.ema20)}</span><span data-focus={focus.includes('ema50')} dir="ltr">EMA 50 · {fmt(t.ema50)}</span></div>

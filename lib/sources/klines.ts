@@ -93,17 +93,17 @@ export async function fetchHourlyCandles(symbol: string, hours: number, now = Da
  * Daily candles (up to 1000 days, one request) for the long-term regime filter. Only fully closed
  * days are returned — today's candle is still moving and must not decide anything.
  */
-export async function fetchDailyCandles(symbol: string, days = 400, now = Date.now()): Promise<Candle[]> {
+export async function fetchDailyCandles(symbol: string, days = 400, now = Date.now(), request = { timeoutMs: 15_000, retries: 1 }): Promise<Candle[]> {
   const sym = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
   try {
-    const rows = await fetchJson<unknown[][]>(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=1d&limit=${Math.min(1000, days + 1)}`, { timeoutMs: 15_000, retries: 1 });
+    const rows = await fetchJson<unknown[][]>(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}USDT&interval=1d&limit=${Math.min(1000, days + 1)}`, request);
     const c = tidy(rows.map((r) => ({ t: +r[0]!, o: +r[1]!, h: +r[2]!, l: +r[3]!, c: +r[4]!, v: +r[7]! }))).filter((x) => x.t < dayStart);
     if (c.length >= 60) return c;
   } catch {
     /* try OKX */
   }
-  const j = await fetchJson<{ code: string; data: string[][] }>(`https://www.okx.com/api/v5/market/history-candles?instId=${sym}-USDT&bar=1Dutc&limit=100`, { timeoutMs: 15_000, retries: 1 });
+  const j = await fetchJson<{ code: string; data: string[][] }>(`https://www.okx.com/api/v5/market/history-candles?instId=${sym}-USDT&bar=1Dutc&limit=100`, request);
   const c = tidy((j?.data ?? []).map((r) => ({ t: +r[0], o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[7] }))).filter((x) => x.t < dayStart);
   if (c.length < 60) throw new Error(`کندل روزانه ${sym} کافی نیست`);
   return c;

@@ -74,6 +74,7 @@ export async function cachedSource<T>(
   fetcher: () => Promise<T>,
   maxStaleSec = 24 * 3600,
   preferCached?: (cached: T, received: T) => boolean,
+  refreshAfter = 0,
 ): Promise<{ data: T | null; status: SourceStatus }> {
   const now = Date.now();
   const prev = (l1.get(name) as CachedEntry<T> | undefined) ?? (await cacheKv.get<CachedEntry<T>>(srcKey(name)));
@@ -95,7 +96,7 @@ export async function cachedSource<T>(
   // Recover long-history feeds soon after a failed request, while preserving the success TTL.
   const retrySec = prev?.ok === false && ttlSec >= 12 * 3600 ? 1800 : ttlSec;
   // fresh cache (or ingest-only source): no network
-  if (prev && (now - prev.at < retrySec * 1000 || ingestOnly.has(name))) {
+  if (prev && ((prev.at >= refreshAfter && now - prev.at < retrySec * 1000) || ingestOnly.has(name))) {
     const stale = !prev.lastOkAt || now - prev.lastOkAt > Math.max(ttlSec * 3, 300) * 1000;
     return { data: usable(prev) ? prev.data : null, status: statusOf(prev, stale) };
   }

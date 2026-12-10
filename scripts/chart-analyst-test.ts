@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { analyzeCloses, type AnalystAsset } from '../lib/engine/chart-analyst';
 import { arvanConfig, chartFacts, explainChart } from '../lib/arvan-chart';
-import { validAnalystAsset } from '../lib/analyst-data';
+import { readStockArchive } from '../lib/sources/shakhesban';
+import { analystChart, validAnalystAsset } from '../lib/analyst-data';
 import { GET, POST } from '../app/api/chart/analyst/route';
 import { kv, storeMode } from '../lib/store';
-import { tehranDate } from '../lib/num';
+import { lastExpectedClose, tehranDate } from '../lib/num';
 import type { DatedPairs } from '../lib/sources/history';
 
 async function main() {
   assert.equal(storeMode, 'memory', 'run against a local in-memory store');
-  const end = Date.parse(tehranDate());
+  const end = Date.parse(lastExpectedClose(tehranDate(), true)) + 86400000;
   const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
   const rows: DatedPairs = Array.from({ length: 80 }, (_, i) => [iso(end - (80 - i) * 86400000), 100 + i]);
   const stock: AnalystAsset = { key: 'stock:فولاد', label: 'فولاد', unit: 'تومان', source: 'نمونه' };
@@ -32,6 +33,40 @@ async function main() {
   assert.equal(make([]).technical, null);
   assert.equal(validAnalystAsset('stock:فولاد'), true);
   assert.equal(validAnalystAsset('cg:../foo'), false);
+
+  // A short, stale local history like the Foulad chart should recover from the public archive.
+  const short = rows.slice(0, 30);
+  const oldChart = make(short);
+  assert.match(oldChart.reason!, /۳۰/);
+  assert.match(oldChart.reason!, /قدیمی/);
+  await kv.set('hist:tse:v1', { dates: short.map(([d]) => d), sym: { فولاد: { c: short.map(([, p]) => p * 10) } } });
+  const symbolUrl = 'https://www.shakhesban.com/markets/stock/' + encodeURIComponent('فولاد') + '/history';
+  const trades = rows.map(([trade_date, p]) => ({ trade_date, close_price: p * 10, real_close_price: 9999, trade_count: 7 }));
+  const payload = JSON.stringify({ rows: [...trades, { ...trades[0], trade_count: 0, close_price: 999 }] });
+  const page = `<link rel="canonical" href="${symbolUrl}"/><script>self.__next_f.push(${JSON.stringify([1,payload])})</script>`;
+  assert.deepEqual(readStockArchive(page, 'فولاد'), rows);
+  assert.throws(() => readStockArchive(page, 'فملی'));
+  assert.throws(() => readStockArchive(page.replace('trade_date', 'other_date').replace('"rows', '"other'), 'فولاد'));
+  const originalFetch = globalThis.fetch;
+  try {
+    let calls = 0;
+    globalThis.fetch = async (input) => {
+      assert.equal(String(input), symbolUrl);
+      calls++;
+      return Response.json(null, { status: 503 });
+    };
+    assert.deepEqual((await analystChart(stock.key)).points, oldChart.points);
+    assert.equal((await analystChart(stock.key)).technical, null);
+    assert.equal(calls, 1, 'failed lookup is cached briefly');
+    await kv.del('src:shakhesban:stock:فولاد');
+    globalThis.fetch = async () => { calls++; return new Response(page); };
+    const recovered = await analystChart(stock.key);
+    assert.equal(recovered.last, 179);
+    assert.equal(recovered.technical?.trend, 'up');
+    assert.match(recovered.asset.source, /شاخص‌بان/);
+    assert.deepEqual(await analystChart(stock.key), recovered);
+    assert.equal(calls, 2, 'successful lookup is cached');
+  } finally { globalThis.fetch = originalFetch; }
 
   process.env.ARVAN_AI_BASE_URL = 'https://arvan.example/gateway/test/v1/';
   process.env.ARVAN_AI_API_KEY = 'test-key';
