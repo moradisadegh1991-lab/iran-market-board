@@ -1,5 +1,6 @@
 import { analyzeCloses, type AnalystAsset } from './engine/chart-analyst';
 import { CHART_ASSETS } from './chart';
+import { stockArchive } from './sources/shakhesban';
 import { loadTse } from './history';
 import { normSymbol, tehranDate } from './num';
 import { coinSeries } from './series';
@@ -22,6 +23,14 @@ export async function analystChart(key: string) {
     const closes = Object.hasOwn(store.sym, symbol) ? store.sym[symbol].c : [];
     rows = store.dates.flatMap((d, i) => typeof closes[i] === 'number' ? [[d, closes[i]! / 10] as [string, number]] : []);
     asset = { key, label: symbol, unit: 'تومان', source: 'پایانی ثبت‌شدهٔ نماد، بدون تأیید تعدیل' };
+    const today = tehranDate();
+    const local = analyzeCloses(rows, asset, today);
+    if (local.technical) return local;
+    const archive = analyzeCloses(await stockArchive(symbol), { ...asset, source: 'پایانی شاخص‌بان، بدون تأیید تعدیل' }, today);
+    // Compare complete series, preserving each source's dates and price basis.
+    if (archive.asOf && (!local.asOf || archive.asOf > local.asOf ||
+        (archive.asOf === local.asOf && (archive.technical || archive.points.length > local.points.length)))) return archive;
+    return local;
   } else if (key.startsWith('cg:')) {
     const id = key.slice(3);
     const s = await coinSeries(id);

@@ -21,11 +21,13 @@ export function analyzeCloses(rows: DatedPairs, asset: AnalystAsset, today: stri
   const data = { asset, asOf, last, points };
   const maxAge = /^(btc$|eth$|usdt$|cg:)/.test(asset.key) ? 2 : 4;
   let reason = '';
-  if (!asOf || points.length < 50) reason = 'برای تحلیل روند، دست‌کم ۵۰ قیمت پایانی لازم است.';
-  else if (Date.parse(today) - Date.parse(asOf) > maxAge * DAY) reason = 'آخرین قیمت پایانی برای طرح معامله قدیمی است.';
-  else if (points.slice(-49).some(([t], i) => t - points[points.length - 50 + i][0] > 7 * DAY))
+  if (!asOf) reason = 'قیمت پایانی معتبری برای این دارایی در دسترس نیست.';
+  else if (points.length < 50) reason = `از ۵۰ قیمت پایانی لازم برای طرح معامله، ${points.length.toLocaleString('fa-IR')} قیمت در دسترس است.`;
+  if (asOf && Date.parse(today) - Date.parse(asOf) > maxAge * DAY)
+    reason += (reason ? ' ' : '') + 'آخرین قیمت پایانی برای طرح معامله قدیمی است.';
+  else if (!reason && points.slice(-49).some(([t], i) => t - points[points.length - 50 + i][0] > 7 * DAY))
     reason = 'در ۵۰ مشاهدهٔ اخیر وقفهٔ طولانی وجود دارد.';
-  else if (asset.key.startsWith('stock:') && prices.slice(-49).some((p, i) => Math.abs(p / prices[prices.length - 50 + i] - 1) > 0.25))
+  else if (!reason && asset.key.startsWith('stock:') && prices.slice(-49).some((p, i) => Math.abs(p / prices[prices.length - 50 + i] - 1) > 0.25))
     reason = 'سری خام نماد جهش بزرگی دارد. تعدیل قیمت یا بازگشایی نماد باید بررسی شود.';
   if (reason || last === null) return { ...data, reason, technical: null };
 
