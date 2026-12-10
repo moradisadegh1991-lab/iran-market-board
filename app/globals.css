@@ -920,3 +920,11 @@ ol.list { counter-reset: n; }
 
 .arvan-settings { display: grid; gap: .75rem; max-width: 32rem; }
 .arvan-settings label { display: grid; gap: .3rem; }
+
+.growth-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; align-items: start; }
+.growth-item { border-block-start: 1px solid var(--line); padding-block: 0.75rem; }
+
+.growth-levels { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); }
+.growth-levels div { border-color: var(--teal); }
+.growth-levels [data-level="entry"] { border-color: var(--lapis); }
+.growth-levels [data-level="stop"] { border-color: #b83a2f; }

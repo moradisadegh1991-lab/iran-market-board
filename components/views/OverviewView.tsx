@@ -326,6 +326,7 @@ export default function OverviewView() {
       {(snap) => (
         <>
           <Board snap={snap} />
+          <p className="wrap"><Link href="/growth">دیده‌بان روزانهٔ شروع رشد سهام و رمزارز ←</Link></p>
           <Digest snap={snap} />
         </>
       )}

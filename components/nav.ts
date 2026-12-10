@@ -72,6 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
     tone: 'saffron',
     items: [
       { href: '/market', label: 'نمای بازار', icon: '🏷' },
+      { href: '/growth', label: 'دیده‌بان شروع رشد', icon: '📈' },
       { href: '/charts', label: 'نمودار و پیش‌بینی', icon: '📉' },
       { href: '/scenarios', label: 'سناریوها', icon: '🔭' },
       { href: '/risk', label: 'ریسک', icon: '⚖' },
