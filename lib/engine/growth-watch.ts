@@ -1,4 +1,5 @@
 import { analyzeCloses, type AnalystChart } from './chart-analyst';
+import { growthLevels } from '../growth-levels';
 import { median } from './stats';
 import type { DatedPairs } from '../sources/history';
 
@@ -17,6 +18,7 @@ export function assessGrowth(chart: AnalystChart) {
   if (!previous) return { ...info, status: 'unavailable' as const, reason: 'روند جلسهٔ قبل قابل سنجش نیست.' };
   if (technical.trend !== 'up' || previous === 'up') return { ...info, status: 'quiet' as const };
 
+  const levels = growthLevels(last, technical.ema20, stock);
   const returns: number[] = [];
   const baseline: number[] = [];
   let prior = trendAt(49);
@@ -36,7 +38,7 @@ export function assessGrowth(chart: AnalystChart) {
     }
     prior = trend;
   }
-  return { ...info, status: 'starting' as const, last, ema20: technical.ema20,
+  return { ...info, status: 'starting' as const, last, ema20: technical.ema20, levels,
     samples: returns.length, historicalMedian: returns.length >= 5 ? median(returns) : null,
     baselineMedian: returns.length >= 5 ? median(baseline) : null };
 }

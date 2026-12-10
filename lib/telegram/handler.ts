@@ -1,4 +1,4 @@
-import { growthMessage } from './growth';
+import { growthMessages } from './growth';
 import { kv } from '@/lib/store';
 import { getSnapshot } from '@/lib/snapshot';
 import { baseUrl } from '@/lib/auth';
@@ -74,7 +74,7 @@ export async function handleUpdate(update: any): Promise<void> {
     return;
   }
   if (route.special === 'growth') {
-    await safeSend(chatId, [await growthMessage().catch(() => 'دریافت دیده‌بان امروز ممکن نشد.')], true);
+    await safeSend(chatId, await growthMessages().catch(() => ['دریافت دیده‌بان امروز ممکن نشد.']), true);
     return;
   }
   if (route.special === 'shops') {
@@ -146,9 +146,9 @@ export async function handleUpdate(update: any): Promise<void> {
 export async function broadcast(opts: { toSubscribers?: boolean; toChannel?: boolean; profile?: Profile } = {}) {
   const [marketMessages, growth] = await Promise.all([
     getSnapshot({ force: true }).then(fullReport).catch(() => ['دریافت سایر بخش‌های گزارش بازار ممکن نشد.']),
-    growthMessage().catch(() => 'دریافت دیده‌بان امروز ممکن نشد.'),
+    growthMessages().catch(() => ['دریافت دیده‌بان امروز ممکن نشد.']),
   ]);
-  const messages = [growth, ...marketMessages];
+  const messages = [...growth, ...marketMessages];
   const targets: string[] = [];
   if (opts.toChannel !== false && process.env.TELEGRAM_CHANNEL_ID) targets.push(process.env.TELEGRAM_CHANNEL_ID);
   if (opts.toSubscribers !== false) targets.push(...(await kv.smembers(SUBS_KEY)));

@@ -44,7 +44,7 @@ export function dailyGrowth(now = new Date()): Promise<GrowthReport> {
   const date = tehranDate(now);
   // USDT daily candles close at UTC midnight, later than the Tehran date change.
   const utc = now.toISOString().slice(0, 10);
-  const key = 'src:growth:v1:' + date + ':' + utc;
+  const key = 'src:growth:v2:' + date + ':' + utc;
   let report = pending.get(key);
   if (!report) {
     report = build(date, utc, key).finally(() => pending.delete(key));
