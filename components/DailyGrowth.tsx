@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import type { GrowthReport } from '@/lib/daily-growth';
 import type { GrowthRow } from '@/lib/engine/growth-watch';
 import { isoToJalaliLabel } from '@/lib/jalali';
+import { formatLevel, LEVEL_LABELS } from '@/lib/growth-levels';
 import { fmtInt, fmtPrice } from '@/lib/num';
 
 function MarketGroup({ title, rows }: { title: string; rows: GrowthRow[] }) {
@@ -16,7 +17,11 @@ function MarketGroup({ title, rows }: { title: string; rows: GrowthRow[] }) {
     {signals.map(r => <article key={r.asset.key} className="growth-item">
       <header className="chart-head"><div><h3><Link href={'/charts?mode=analyst&asset=' + encodeURIComponent(r.asset.key)}>{r.asset.label} ↗</Link></h3>
         <p>پایانی {isoToJalaliLabel(r.asOf!)} · {r.asset.source}</p></div><b>{fmtPrice(r.last)} {r.asset.unit}</b></header>
-      <p>بسته‌شدن قیمت روی میانگین ۲۰ جلسه یا پایین‌تر از آن، یکی از شروط رشد را باطل می‌کند. مقدار فعلی میانگین {fmtPrice(r.ema20)} {r.asset.unit} است.</p>
+      {r.levels ? <dl aria-label={`سطح‌های معامله به ${r.asset.unit}`} className="analyst-levels growth-levels">
+        {LEVEL_LABELS.map(([key, label]) => <div key={key} data-level={key}>
+          <dt>{label}</dt><dd><bdi>{formatLevel(r.levels![key])}</bdi> <small>{r.asset.unit}</small></dd>
+        </div>)}
+      </dl> : <p>سطح‌های متمایز ورود و حد ضرر با دقت قیمت موجود قابل محاسبه نیستند.</p>}
       <p>{r.historicalMedian === null ? `فقط ${fmtInt(r.samples)} رخداد مشابه با نتیجهٔ پنج‌جلسه‌ای ثبت شده است. برای برآورد بازده، دست‌کم ۵ رخداد لازم است.` :
         `میانهٔ بازده ۵ جلسهٔ بعد در ${fmtInt(r.samples)} رخداد مشابه ${fmtPrice(r.historicalMedian)}٪ بود. میانهٔ بازده پنج‌جلسه‌ای همین نماد در کل دورهٔ قابل ارزیابی ${fmtPrice(r.baselineMedian!)}٪ بود.`}</p>
     </article>)}
@@ -54,7 +59,8 @@ export default function DailyGrowth() {
     {!report && !error && <p role="status">در حال بررسی قیمت‌های پایانی…</p>}
     {report && <><p>گزارش {isoToJalaliLabel(report.date)} · به وقت تهران</p>
       <div className="growth-groups"><MarketGroup title="بورس ایران" rows={report.stocks} /><MarketGroup title="رمزارز" rows={report.coins} /></div>
-      <details className="panel"><summary>شروع رشد چگونه سنجیده می‌شود؟</summary>
+      <details className="panel"><summary>شروع رشد و سطح‌های معامله چگونه محاسبه می‌شوند؟</summary>
+        <p>ورود مرجع، قیمت پایانی روز سیگنال است. حد ضرر از میانگین نمایی ۲۰ جلسه در همان روز گرفته می‌شود و در این طرح ثابت است. فاصلهٔ ورود تا حد ضرر، ریسک هر واحد است. هدف‌های اول تا سوم به‌ترتیب یک، دو و سه برابر این فاصله بالاتر از ورود قرار دارند. قیمت اجرای سفارش ممکن است متفاوت باشد.</p>
         <p>پایانی باید بالای میانگین نمایی ۲۰ جلسه و آن میانگین بالای میانگین نمایی ۵۰ جلسه باشد. شیب روند ۲۰ جلسه نیز باید مثبت شود. این شرایط باید در جلسهٔ قبل هم‌زمان برقرار نبوده باشند. قیمت روز جاری کنار گذاشته می‌شود. برای بورس، آخرین روز عادی معامله از شنبه تا چهارشنبه ملاک است. در تعطیلی رسمی یا توقف نماد، نبود پایانی آن جلسه در جزئیات پوشش دیده می‌شود.</p>
         <p>کارنامه با حداکثر ۲۶۰ پایانی و فقط با اطلاعات موجود در روز هر رخداد محاسبه می‌شود. بازه‌های پنج‌جلسه‌ای رخدادها هم‌پوشانی ندارند. بازده بر پایهٔ پایانی و پیش از کارمزد است. صف خرید، توقف نماد و امکان اجرای سفارش می‌توانند نتیجهٔ معامله را تغییر دهند.</p>
       </details></>}
