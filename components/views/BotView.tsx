@@ -110,6 +110,7 @@ export default function BotView({ botUsername }: { botUsername: string }) {
             <li><code>/prices</code> قیمت لحظه‌ای</li>
             <li><code>/scenarios</code> بدترین و بهترین سناریو</li>
             <li><code>/risk</code> ریسک در ۶ افق</li>
+            <li><code>/growth</code> شروع رشد سهام و رمزارز در آخرین جلسه</li>
             <li><code>/stocks</code> ۱۰ سهم یک‌ماهه</li>
             <li><code>/crypto</code> و <code>/meme</code> فهرست‌های هفتگی</li>
             <li><code>/portfolio</code> سبد متعادل؛ <code>/portfolio_safe</code> و <code>/portfolio_bold</code></li>

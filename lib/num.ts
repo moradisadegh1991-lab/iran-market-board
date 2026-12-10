@@ -83,6 +83,13 @@ export function tehranDate(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
+export function lastExpectedClose(day: string, stock: boolean) {
+  const d = new Date(day);
+  do { d.setUTCDate(d.getUTCDate() - 1); }
+  while (stock && (d.getUTCDay() === 4 || d.getUTCDay() === 5));
+  return d.toISOString().slice(0, 10);
+}
+
 export function tehranClock(d: Date = new Date()): { weekday: number; minutes: number } {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tehran', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
   const wd = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';

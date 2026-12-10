@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { advisorSecret } from '@/lib/advisor';
 import { analystChart, validAnalystAsset } from '@/lib/analyst-data';
-import { arvanConfig, chartFacts, explainChart } from '@/lib/arvan-chart';
+import { resolveArvanConfig } from '@/lib/arvan-settings';
+import { chartFacts, explainChart } from '@/lib/arvan-chart';
 import { tehranDate } from '@/lib/num';
 import { kv } from '@/lib/store';
 
@@ -18,12 +19,12 @@ export async function GET(req: Request) {
   if (!validAnalystAsset(asset)) return json({ error: 'نماد نامعتبر است.' }, 400);
   try {
     const chart = await analystChart(asset);
-    return json({ chart, revision: revision(chartFacts(chart)), configured: !!arvanConfig() && !!advisorSecret() });
+    return json({ chart, revision: revision(chartFacts(chart)), configured: !!await resolveArvanConfig().catch(() => null) && !!advisorSecret() });
   } catch { return json({ error: 'دریافت تاریخچهٔ نمودار ممکن نشد.' }, 503); }
 }
 
 export async function POST(req: Request) {
-  const config = arvanConfig();
+  const config = await resolveArvanConfig().catch(() => null);
   const secret = advisorSecret();
   if (!config || !secret) return json({ error: 'اتصال مدل آروان در تنظیمات سرور کامل نشده است.' }, 503);
   if (req.headers.get('x-advisor-secret') !== secret) return json({ error: 'رمز مشاور پذیرفته نشد.' }, 403);

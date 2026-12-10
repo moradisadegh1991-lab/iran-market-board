@@ -4,12 +4,18 @@ export function arvanConfig() {
   const base = process.env.ARVAN_AI_BASE_URL?.trim();
   const token = process.env.ARVAN_AI_API_KEY?.trim();
   const model = process.env.ARVAN_AI_MODEL?.trim();
-  if (!base || !token || !model) return null;
+  return parseArvanConfig(base, token, model);
+}
+
+export function parseArvanConfig(base: unknown, token: unknown, model: unknown) {
+  if (typeof base !== 'string' || base.length > 2048 ||
+      typeof token !== 'string' || !/^[\x21-\x7e]{1,2048}$/.test(token) ||
+      typeof model !== 'string' || !model.trim() || model.length > 200 || /[\x00-\x1f]/.test(model)) return null;
   try {
     const url = new URL(base);
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
-    url.pathname = url.pathname.replace(/\/+$/, '') + '/chat/completions';
-    return { url, token, model };
+    url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '') + '/chat/completions';
+    return { url, token, model: model.trim() };
   } catch { return null; }
 }
 
