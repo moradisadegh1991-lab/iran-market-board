@@ -144,7 +144,7 @@ export interface VoiceIO {
   /** try the built-in voice again after it was turned off */
   retryVoice?: () => Promise<void>;
   /** resolves with the recogniser's guesses, best first; rejects with VoiceError */
-  listen(onPartial: (text: string) => void, prompt?: string): Promise<string[]>;
+  listen(onPartial: (text: string) => void, prompt?: string, onLevel?: (level: number) => void): Promise<string[]>;
   /** use what was heard so far */
   stop(): void;
   cancel(): void;
@@ -234,8 +234,9 @@ interface VoicePlugin {
   wakePause?(): Promise<void>;
   wakeResume?(): Promise<void>;
   overlaySettings?(): Promise<void>;
+  batterySettings?(): Promise<void>;
   moveToBack?(): Promise<void>;
-  addListener(event: 'partial' | 'state' | 'assist', fn: (e: { text?: string; state?: string; wake?: boolean }) => void): Promise<Handle> | Handle;
+  addListener(event: 'partial' | 'state' | 'assist' | 'level', fn: (e: { text?: string; state?: string; wake?: boolean; level?: number }) => void): Promise<Handle> | Handle;
 }
 
 const codeOf = (e: unknown): VoiceErr => {
@@ -265,13 +266,18 @@ function appIO(p: VoicePlugin, av: Awaited<ReturnType<VoicePlugin['available']>>
     get voices() {
       return av.ttsEngine === 'built-in' ? (av.voices ?? []) : [];
     },
-    async listen(onPartial, prompt) {
+    async listen(onPartial, prompt, onLevel) {
       const mic = av.mic || (await p.requestMic().catch(() => ({ mic: false }))).mic;
       if (!mic) throw new VoiceError('permission');
       av.mic = true;
       const sub = await p.addListener('partial', (e) => {
         if (e.text) onPartial(e.text);
       });
+      const subLvl = onLevel
+        ? await Promise.resolve(p.addListener('level', (e) => {
+            if (typeof e.level === 'number') onLevel(e.level);
+          })).catch(() => null)
+        : null;
       try {
         const once = async (dialog: boolean) => (dialog ? p.listenDialog({ prompt }) : p.listen({ prompt }));
         let r;
@@ -289,7 +295,9 @@ function appIO(p: VoicePlugin, av: Awaited<ReturnType<VoicePlugin['available']>>
       } catch (e) {
         throw e instanceof VoiceError ? e : new VoiceError(codeOf(e));
       } finally {
+        onLevel?.(0);
         void sub.remove();
+        void subLvl?.remove();
       }
     },
     stop() {
@@ -373,7 +381,7 @@ export function webVoiceIO(Rec: (new () => SR) | null, voice: SpeechSynthesisVoi
   };
   return {
     kind: Rec ? 'web' : 'none', canListen: !!Rec, canSpeak: !!voice, voice: voice ? 'browser' : null,
-    listen(onPartial) {
+    listen(onPartial, _prompt, onLevel) {
       cancelListen?.();
       return new Promise<string[]>((resolve, reject) => {
         if (!Rec) return reject(new VoiceError('unavailable'));
@@ -383,10 +391,57 @@ export function webVoiceIO(Rec: (new () => SR) | null, voice: SpeechSynthesisVoi
         let done = false;
         let partial = '';
         let stopping = false;
+        let levelStop = () => {};
+
+        // Optional AudioContext mic-level meter for fluid VoiceOrb animation (safe fallback if unsupported/locked)
+        if (onLevel && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+          let active = true;
+          let stream: MediaStream | null = null;
+          let ctx: AudioContext | null = null;
+          let raf = 0;
+          levelStop = () => {
+            active = false;
+            if (raf) cancelAnimationFrame(raf);
+            stream?.getTracks().forEach((tr) => { try { tr.stop(); } catch {} });
+            stream = null;
+            if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
+            ctx = null;
+            onLevel(0);
+          };
+          void navigator.mediaDevices
+            .getUserMedia({ audio: true })
+            .then((s) => {
+              if (!active) { s.getTracks().forEach((tr) => tr.stop()); return; }
+              stream = s;
+              const AC = window.AudioContext || (window as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+              if (!AC) return;
+              ctx = new AC();
+              const analyser = ctx.createAnalyser();
+              analyser.fftSize = 256;
+              ctx.createMediaStreamSource(s).connect(analyser);
+              const buf = new Uint8Array(analyser.frequencyBinCount);
+              const tick = () => {
+                if (!active) return;
+                analyser.getByteTimeDomainData(buf);
+                let sum = 0;
+                for (let i = 0; i < buf.length; i++) {
+                  const d = (buf[i] - 128) / 128;
+                  sum += d * d;
+                }
+                const rms = Math.sqrt(sum / buf.length);
+                onLevel(Math.min(1, rms * 5.5));
+                raf = requestAnimationFrame(tick);
+              };
+              raf = requestAnimationFrame(tick);
+            })
+            .catch(() => { /* fallback: orb pulses gently on partial speech updates */ });
+        }
+
         const finish = (alts: string[] | null, code: VoiceErr = 'no-match') => {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          levelStop();
           r.onresult = null; r.onerror = null; r.onend = null;
           if (rec === r) { rec = null; cancelListen = null; }
           try { r.abort(); } catch { /* already ended */ }
@@ -402,7 +457,7 @@ export function webVoiceIO(Rec: (new () => SR) | null, voice: SpeechSynthesisVoi
           if (!last) return;
           const prefix = results.slice(0, -1).map((x) => x[0]?.transcript ?? '').join(' ').trim();
           partial = [prefix, last[0]?.transcript ?? ''].filter(Boolean).join(' ').trim();
-          if (!last.isFinal) { onPartial(partial); return; }
+          if (!last.isFinal) { onPartial(partial); onLevel?.(0.55); return; }
           const alts = Array.from(last).map((x) => [prefix, x.transcript.trim()].filter(Boolean).join(' ')).filter(Boolean);
           finish([...new Set(alts)]);
         };
@@ -501,7 +556,8 @@ export interface WakeIO {
   pause(): void;
   resume(): void;
   overlaySettings(): void;
-  /** back to what was on screen before the name was heard */
+  batterySettings?(): void;
+  /** back to what on screen before the name was heard */
   moveToBack(): void;
 }
 
@@ -523,6 +579,7 @@ export function wakeIO(): WakeIO | null {
     pause: () => void p.wakePause?.().catch(() => {}),
     resume: () => void p.wakeResume?.().catch(() => {}),
     overlaySettings: () => void p.overlaySettings?.().catch(() => {}),
+    batterySettings: () => void p.batterySettings?.().catch(() => {}),
     moveToBack: () => void p.moveToBack?.().catch(() => {}),
   };
 }

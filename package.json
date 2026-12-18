@@ -65,7 +65,9 @@
     "test:voice-smart": "tsx scripts/voice-smart-test.ts",
     "test:voice-fluent": "tsx scripts/voice-fluent-test.ts",
     "test:broker": "tsx scripts/broker-engine-test.ts",
-    "test:loan-installment": "tsx scripts/loan-installment-test.ts"
+    "test:loan-installment": "tsx scripts/loan-installment-test.ts",
+    "test:price-apis": "tsx scripts/price-apis-test.ts",
+    "test:proactive": "tsx scripts/proactive-assistant-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

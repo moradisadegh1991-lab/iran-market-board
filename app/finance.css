@@ -851,3 +851,25 @@ a.fin-mini { text-decoration: none; display: inline-flex; align-items: center; g
   .broker-hero { padding: 16px; }
   .broker-levels { grid-template-columns: 1fr; }
 }
+
+.voice-orb-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 4px 8px 6px; }
+.voice-orb-btn {
+  appearance: none; background: transparent; border: 0; padding: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; transition: transform 0.2s ease, filter 0.2s ease;
+}
+.voice-orb-btn:hover { transform: scale(1.03); }
+.voice-orb-btn:active { transform: scale(0.97); }
+.voice-orb-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 4px; }
+.voice-orb-canvas { display: block; border-radius: 50%; }
+.voice-orb-caption { font-size: 12.5px; font-weight: 600; color: var(--muted); text-align: center; }
+.voice-orb-stage.listening .voice-orb-caption { color: #0284c7; }
+.voice-orb-stage.speaking .voice-orb-caption { color: var(--teal); }
+.voice-orb-stage.success .voice-orb-caption { color: var(--up); }
+.voice-orb-stage.error .voice-orb-caption { color: var(--down); }
+
+.proactive-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 12px; background: #eef6fb; border: 1px solid #c5dff0;
+  font-size: 12.5px; color: var(--lapis); font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) { .voice-orb-btn { transition: none; } }

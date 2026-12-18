@@ -163,8 +163,9 @@ const gradlePath = join(ROOT, 'android/app/build.gradle');
 const ttsJava = join(ROOT, 'native-plugin/tts/EmbeddedTts.java');
 const wakeJava = join(ROOT, 'native-plugin/tts/WakeService.java');
 // «مالی من» (rule 75): a microphone foreground service; «display over other apps» lets it bring the app up
-const WAKE_PERMS = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.SYSTEM_ALERT_WINDOW'];
+const WAKE_PERMS = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.SYSTEM_ALERT_WINDOW', 'android.permission.RECEIVE_BOOT_COMPLETED'];
 const WAKE_SERVICE = `<service android:name=".WakeService" android:exported="false" android:foregroundServiceType="microphone" />`;
+const WAKE_BOOT = `<receiver android:name=".WakeBootReceiver" android:exported="true">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n            </intent-filter>\n        </receiver>`;
 if (existsSync(join(TTS, 'sherpa-onnx.aar')) && existsSync(join(TTS, 'voice/model.onnx')) && existsSync(gradlePath)) {
   mkdirSync(join(ROOT, 'android/app/libs'), { recursive: true });
   cpSync(join(TTS, 'sherpa-onnx.aar'), join(ROOT, 'android/app/libs/sherpa-onnx.aar'));
@@ -179,8 +180,9 @@ if (existsSync(join(TTS, 'sherpa-onnx.aar')) && existsSync(join(TTS, 'voice/mode
     const before = mf;
     for (const perm of WAKE_PERMS) if (!mf.includes(`"${perm}"`)) mf = mf.replace(/(<manifest[^>]*>)/, `$1\n    <uses-permission android:name="${perm}" />`);
     if (!mf.includes('android:name=".WakeService"')) mf = mf.replace(/(\s*)<\/application>/, `\n        ${WAKE_SERVICE}$1</application>`);
+    if (!mf.includes('android:name=".WakeBootReceiver"')) mf = mf.replace(/(\s*)<\/application>/, `\n        ${WAKE_BOOT}$1</application>`);
     if (mf !== before) writeFileSync(manifestPath, mf);
-    console.log('✓ «مالی من» listener: WakeService, its permissions and the spotter model wired');
+    console.log('✓ «مالی من» listener: WakeService, WakeBootReceiver, its permissions and the spotter model wired');
   }
   const MARK = '// built-in Persian voice (wire-native-plugin.mjs)';
   let g = readFileSync(gradlePath, 'utf8');

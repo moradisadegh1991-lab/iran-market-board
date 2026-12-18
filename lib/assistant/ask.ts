@@ -126,7 +126,7 @@ function flowPeriod(text: string, today: Iso): { from: Iso; to: Iso; period: str
 export function parseQuestion(d: FinanceData, raw: string, today: Iso): Question | null {
   const c = clean(raw);
   const asked = /[?؟]/.test(raw) || ASKING.test(c);
-  const explicitCmd = /(به دارایی|به سرمایه|دارایی اضافه|سرمایه اضافه|بودجه .*(بکن|بذار|بزار|تنظیم)|هدف .*(بذار|بزار|بساز|اضافه)|مشاور بپرس)/.test(c);
+  const explicitCmd = /(به دارایی|به سرمایه|دارایی اضافه|سرمایه اضافه|بودجه .*(بکن|بذار|بزار|تنظیم)|هدف .*(بذار|بزار|بساز|اضافه)|(حساب|کارت) .*(بذار|بزار|بساز|اضافه|تعریف)|مشاور بپرس)/.test(c);
   if (!explicitCmd && amountIn(tokens(c), true) && kindIn(c)) return null;
   if (!/^(?:از\s+)?(?:مشاور|کلود)\s+بپرس[:،\s]+/.test(raw.trim()) && HELP.test(c)) return { type: 'help' };
   // loans, budget, due dates, goals, assets against the dollar and inflation, a price alert, opening a page (ask-more.ts)

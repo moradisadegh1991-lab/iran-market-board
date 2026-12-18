@@ -13,9 +13,11 @@ import { answer, choose, commitBatchVoice, commitVoice, draftRows, edit, parseBa
 import { setVoicePref, SPEEDS, VOICE_INFO, VOICE_SPEAK_KEY, VoiceError, voiceIO, voicePref, wakeIO, type AppCrash, type VoiceErr, type VoiceIO, type WakeSensitivity, type WakeState } from '@/lib/voice-io';
 import { useFinance } from '../finance/FinanceProvider';
 import { addItem } from '@/lib/finance/shopping';
+import { buildProactiveQueue, nextProactivePrompt, type ProactiveItem } from '@/lib/assistant/proactive';
 import { useNotify } from '../NotifyProvider';
 import AskChart from './AskChart';
-import { AudioLines, Mic, Send, Square, Sparkles } from 'lucide-react';
+import VoiceOrb, { type OrbState } from './VoiceOrb';
+import { AudioLines, Mic, Send, Sparkles, Square } from 'lucide-react';
 
 const PROBLEM: Record<VoiceErr, string> = {
   permission: 'اجازه میکروفون داده نشد. از تنظیمات گوشی › برنامه‌ها › مالی من › مجوزها، میکروفون را روشن کنید؛ تا آن موقع می‌توانید بنویسید.',
@@ -62,6 +64,7 @@ const ACTION_BTN: Record<string, string> = {
   shopAdd: 'بله، به لیست خرید اضافه کن',
   setBudget: 'بله، بودجه را تنظیم کن',
   addAsset: 'بله، به سرمایه‌ها اضافه کن',
+  addAccount: 'بله، حساب را اضافه کن',
   addGoal: 'بله، هدف را بساز',
   settleDue: 'بله، پرداخت‌شده ثبت کن',
   approveInbox: 'بله، ردیف‌ها را ثبت کن',
@@ -104,6 +107,8 @@ export default function Assistant({
   const flowRef = useRef<Flow | null>(null);
   const [flowSaved, setFlowSaved] = useState<FlowSaved | null>(null);
   const [phase, setPhase] = useState<'idle' | 'speaking' | 'listening'>('idle');
+  const [flashOrb, setFlashOrb] = useState<'thinking' | 'success' | 'error' | null>(null);
+  const [voiceLevel, setVoiceLevel] = useState(0);
   const [partial, setPartial] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
@@ -133,6 +138,18 @@ export default function Assistant({
   const logRef = useRef<HTMLOListElement | null>(null);
   const started = useRef(false);
   const chartsSaid = useRef(new Set<number>());
+  const skippedProactive = useRef(new Set<string>());
+  const proactiveIdRef = useRef<string | null>(null);
+  const coachActiveRef = useRef(false);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function triggerFlash(s: 'thinking' | 'success' | 'error', ms = 1400) {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    setFlashOrb(s);
+    flashTimer.current = setTimeout(() => {
+      if (alive.current) setFlashOrb(null);
+    }, ms);
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -204,8 +221,23 @@ export default function Assistant({
       flowRef.current = s.done ? null : { kind: 'biz', st: s };
       setFlow(flowRef.current);
       push({ who: 'bot', text: s.say });
-    } else push({ who: 'bot', text: assisted.current ? ASSIST_HI : data.biz ? GREETING_BIZ : GREETING });
-  }, [data, today, mode, push]);
+    } else {
+      const queue = !assisted.current && !initialText ? buildProactiveQueue(data, today) : [];
+      if (queue.length > 0) {
+        const first = queue[0];
+        proactiveIdRef.current = first.id;
+        coachActiveRef.current = true;
+        pendingRef.current = first.action ?? null;
+        setPending(pendingRef.current);
+        push(
+          { who: 'bot', text: data.biz ? GREETING_BIZ : GREETING },
+          { who: 'bot', text: `برای اینکه هیچ موردی جا نماند (${queue.length.toLocaleString('fa-IR')} مورد آماده بررسی): ${first.prompt}`, link: first.link },
+        );
+      } else {
+        push({ who: 'bot', text: assisted.current ? ASSIST_HI : data.biz ? GREETING_BIZ : GREETING });
+      }
+    }
+  }, [data, today, mode, initialText, push]);
 
   useEffect(() => {
     if (!data || !initialText || initialSent.current) return;
@@ -219,7 +251,7 @@ export default function Assistant({
   useEffect(() => {
     if (!io) return;
     if (assisted.current) void assist('بفرمایید');
-    else if (log.length === 1 && log[0].who === 'bot') void say(log[0].text);
+    else if (log.length >= 1 && log.every((x) => x.who === 'bot')) void say(log[log.length - 1].text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [io]);
 
@@ -296,17 +328,24 @@ export default function Assistant({
     setPartial('');
     setPhase('listening');
     try {
-      const alts = await x.listen((t) => alive.current && epoch === listenEpoch.current && setPartial(t), flowRef.current?.st.say ?? txnRef.current?.say);
+      const alts = await x.listen(
+        (t) => alive.current && epoch === listenEpoch.current && setPartial(t),
+        flowRef.current?.st.say ?? txnRef.current?.say,
+        (lvl) => alive.current && epoch === listenEpoch.current && setVoiceLevel(lvl),
+      );
       if (epoch !== listenEpoch.current) return;
       listening.current = false;
       if (!alive.current) return;
+      setVoiceLevel(0);
       setPhase('idle');
       setPartial('');
+      triggerFlash('thinking', 260);
       heard(alts);
     } catch (e) {
       if (epoch !== listenEpoch.current) return;
       listening.current = false;
       if (!alive.current) return;
+      setVoiceLevel(0);
       setPhase('idle');
       setPartial('');
       const code = e instanceof VoiceError ? e.code : 'client';
@@ -324,6 +363,7 @@ export default function Assistant({
         return;
       }
       if (auto && code === 'no-match') return; // a pause is not an error: the user taps the mic when ready
+      triggerFlash('error', 1300);
       if (code === 'permission' && x.kind === 'web') setProblem('مرورگر اجازه میکروفون نداد. از نماد قفل کنار نشانی سایت، میکروفون را مجاز کنید؛ تا آن موقع می‌توانید بنویسید.');
       else if (PROBLEM[code]) setProblem(PROBLEM[code]);
     }
@@ -345,18 +385,72 @@ export default function Assistant({
     }
   }
 
+  function advanceCoachSoon() {
+    if (!coachActiveRef.current) return;
+    setTimeout(() => {
+      if (!alive.current || !coachActiveRef.current || !dataRef.current) return;
+      if (pendingRef.current || txnRef.current || flowRef.current || batchRef.current?.length) return;
+      const nxt: ProactiveItem | null = nextProactivePrompt(dataRef.current, today, skippedProactive.current);
+      if (!nxt) {
+        coachActiveRef.current = false;
+        const doneMsg = 'بررسی کامل شد؛ تمام موارد ضروری ثبت شدند ✓';
+        push({ who: 'bot', text: doneMsg });
+        void say('بررسی کامل شد. همه موارد ضروری ثبت شدند.');
+        return;
+      }
+      proactiveIdRef.current = nxt.id;
+      pendingRef.current = nxt.action ?? null;
+      setPending(pendingRef.current);
+      if (nxt.expectVoiceInput) handsFree.current = true;
+      push({ who: 'bot', text: `مورد بعدی (${nxt.title}): ${nxt.prompt}`, link: nxt.link });
+      if (nxt.action) void speakThenListen(nxt.speech);
+      else void speakThenMaybeListen(nxt.speech);
+    }, 850);
+  }
+
+  function startCoach() {
+    const d = dataRef.current;
+    if (!d) return;
+    quiet();
+    skippedProactive.current.clear();
+    coachActiveRef.current = true;
+    const nxt = nextProactivePrompt(d, today, skippedProactive.current);
+    if (!nxt) {
+      coachActiveRef.current = false;
+      push({ who: 'bot', text: 'همه چیز به‌روز و ثبت‌شده است؛ هیچ مورد معوق یا جاافتاده‌ای ندارید ✓' });
+      void say('همه چیز مرتب و ثبت شده‌ست؛ مورد جدیدی نداری.');
+      return;
+    }
+    proactiveIdRef.current = nxt.id;
+    pendingRef.current = nxt.action ?? null;
+    setPending(pendingRef.current);
+    handsFree.current = !!ioRef.current?.canListen;
+    push({ who: 'bot', text: `شروع بررسی هوشمند (${nxt.title}): ${nxt.prompt}`, link: nxt.link });
+    if (nxt.action) void speakThenListen(nxt.speech);
+    else void speakThenMaybeListen(nxt.speech);
+  }
+
   function act(yes: boolean, said: string | null) {
     const a = pendingRef.current;
+    const wasProactive = proactiveIdRef.current;
+    if (wasProactive) {
+      skippedProactive.current.add(wasProactive);
+      proactiveIdRef.current = null;
+    }
     pendingRef.current = null;
     setPending(null);
     if (!a) return;
     if (!yes) {
-      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: 'باشه.' });
+      const stopCoach = !!(said && /(کافیه|تمام|بس کن|ولش|دیگه نمیخوام)/.test(said));
+      if (stopCoach) coachActiveRef.current = false;
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: coachActiveRef.current && wasProactive ? 'باشه، بگذریم.' : 'باشه.' });
       void say('باشه.');
+      if (wasProactive && coachActiveRef.current) advanceCoachSoon();
       return;
     }
     if (a.type === 'alert') {
       setAlerts([...alerts, { asset: a.asset, dir: a.dir, value: a.value, fired: 0 }]);
+      triggerFlash('success');
       const t = `هشدار گذاشته شد: ${a.label}. وقتی اپ باز است و قیمت به آن برسد خبرتان می‌کنم.`;
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: t, link: { href: '/alerts', label: 'هشدارها' } });
       void say('هشدار رو گذاشتم.');
@@ -366,6 +460,7 @@ export default function Assistant({
       update((dd) => {
         for (const name of a.names) addItem(dd, { name });
       });
+      triggerFlash('success');
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `به لیست خرید اضافه شد: ${a.label}.`, link: { href: '/shopping', label: 'لیست خرید' } });
       void say('اضافه‌شون کردم.');
       return;
@@ -376,22 +471,37 @@ export default function Assistant({
         if (curB) curB.monthlyRial = a.monthlyRial;
         else dd.budgets.push({ categoryId: a.categoryId, monthlyRial: a.monthlyRial });
       });
+      triggerFlash('success');
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `ثبت شد: ${a.label}.`, link: { href: '/budget', label: 'بودجه' } });
       void say('بودجه تنظیم شد.');
+      if (wasProactive) advanceCoachSoon();
       return;
     }
     if (a.type === 'addAsset') {
       update((dd) => {
         dd.assets.push({ id: newId('as'), name: a.name, kind: 'market', key: a.key, qty: a.qty, costRial: a.costRial, boughtOn: today });
       });
+      triggerFlash('success');
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `به سرمایه‌ها اضافه شد: ${a.label}.`, link: { href: '/assets', label: 'سرمایه‌ها' } });
       void say('به سرمایه‌هات اضافه کردم.');
+      if (wasProactive) advanceCoachSoon();
+      return;
+    }
+    if (a.type === 'addAccount') {
+      update((dd) => {
+        dd.accounts.push({ id: newId('a'), name: a.name, kind: a.kind, openingRial: a.openingRial, openedOn: today });
+      });
+      triggerFlash('success');
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `حساب جدید ساخته شد: ${a.label}.`, link: { href: '/accounts', label: 'حساب و دارایی' } });
+      void say('حساب جدید اضافه شد.');
+      if (wasProactive) advanceCoachSoon();
       return;
     }
     if (a.type === 'addGoal') {
       update((dd) => {
         dd.goals.push({ id: newId('g'), name: a.name, targetRial: a.targetRial, targetDate: a.targetDate, savedRial: 0, inflationAdjust: true });
       });
+      triggerFlash('success');
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `هدف اضافه شد: ${a.label}.`, link: { href: '/goals', label: 'اهداف' } });
       void say('هدف جدید ساخته شد.');
       return;
@@ -401,9 +511,11 @@ export default function Assistant({
       update((dd) => {
         err = settleDue(dd, a.due, a.accountId, today);
       });
+      if (!err) triggerFlash('success');
       const txt = err ? `ثبت نشد: ${err}` : `پرداخت‌شده ثبت شد: ${a.label}.`;
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: txt, link: { href: '/debts', label: 'وام، چک و قبض' } });
-      void say(err ? 'انجام نشد.' : 'پرداخت‌شده ثبتش کردم.');
+      void say(err ? 'انجام نشد.' : 'ثبتش کردم.');
+      if (wasProactive) advanceCoachSoon();
       return;
     }
     if (a.type === 'approveInbox') {
@@ -419,8 +531,10 @@ export default function Assistant({
           if (!err) booked++;
         }
       });
+      if (booked > 0) triggerFlash('success');
       push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `${booked.toLocaleString('fa-IR')} ردیف از صف پیامک در دفتر ثبت شد.`, link: { href: '/import', label: 'ورود از بانک و پیامک' } });
       void say('ردیف‌های آماده رو ثبت کردم.');
+      if (wasProactive) advanceCoachSoon();
       return;
     }
     if (a.type === 'undoLast') {
@@ -429,6 +543,7 @@ export default function Assistant({
       void say('آخرین تراکنش حذف شد.');
       return;
     }
+    coachActiveRef.current = false;
     push(...(said ? [{ who: 'me' as const, text: said }] : []));
     onClose();
     router.push(a.href);
@@ -451,9 +566,11 @@ export default function Assistant({
     setFlowSaved(null);
     setUndone(false);
     setTxnState(null);
+    triggerFlash('success');
     const msg = `${savedList.length.toLocaleString('fa-IR')} تراکنش با هم ثبت شدند.`;
     push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: msg });
     void say('همه رو ثبت کردم.');
+    if (coachActiveRef.current) advanceCoachSoon();
   }
   function cancelBatch(said?: string | null) {
     setBatchState(null);
@@ -583,6 +700,8 @@ export default function Assistant({
       setBatchSaved(null);
       setFlowSaved(null);
       setUndone(false);
+      triggerFlash('success');
+      if (coachActiveRef.current) advanceCoachSoon();
     }
     setTxnState(next.done ? null : next);
     push({ who: 'me', text: said }, { who: 'bot', text: next.say });
@@ -754,6 +873,20 @@ export default function Assistant({
   const rows: { key: string; label: string; value: string | null }[] = flow ? flowRows(data, flow, today) : txn ? draftRows(data, today, txn.draft) : [];
   const dlg: { options: { key: string; label: string }[]; asking: string } | null = flow ? flow.st : txn;
   const canListen = !!io?.canListen;
+  const orbState: OrbState = flashOrb ?? phase;
+  const proactiveCount = buildProactiveQueue(data, today).length;
+  const handleOrbTap = () => {
+    if (phase === 'speaking' || phase === 'listening') {
+      if (phase === 'listening') ioRef.current?.stop();
+      else quiet();
+      return;
+    }
+    if (canListen) {
+      mic();
+      return;
+    }
+    startCoach();
+  };
 
   return (
     <div className="voice-wrap" role="presentation" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -771,11 +904,43 @@ export default function Assistant({
           </div>
         </div>
 
-        {!dlg && !pending && !batch?.length && log.length <= 1 ? <div className="assistant-suggestions" aria-label="پیشنهادهای گفتگو">
+        <VoiceOrb
+          state={orbState}
+          level={voiceLevel}
+          onTap={handleOrbTap}
+          compact
+          label={
+            phase === 'listening'
+              ? 'گوش می‌دهم… صحبت کنید یا دوباره لمس کنید'
+              : phase === 'speaking'
+                ? 'در حال پاسخگویی… (برای توقف لمس کنید)'
+                : flashOrb === 'thinking'
+                  ? 'در حال تحلیل و بررسی…'
+                  : flashOrb === 'success'
+                    ? 'با موفقیت ثبت شد ✓'
+                    : canListen
+                      ? 'گوی هوشمند — لمس کنید و صحبت کنید'
+                      : proactiveCount > 0
+                        ? `${proactiveCount.toLocaleString('fa-IR')} مورد نیازمند ثبت — لمس کنید تا بپرسم`
+                        : 'گوی هوشمند مالی من'
+          }
+        />
+
+        {proactiveCount > 0 && !dlg && !pending && !batch?.length ? (
+          <div className="proactive-banner">
+            <span>{proactiveCount.toLocaleString('fa-IR')} مورد لازم برای تکمیل دفتر آماده است</span>
+            <button type="button" className="fin-mini" onClick={startCoach}>
+              بپرس چه چیزهایی مونده
+            </button>
+          </div>
+        ) : null}
+
+        {!dlg && !pending && !batch?.length && log.length <= 2 ? <div className="assistant-suggestions" aria-label="پیشنهادهای گفتگو">
           {[
+            'چی مونده ثبت کنم؟',
             'خلاصه مالی من چطوره؟',
             'سپر تورمی و نقد راکد من',
-            'پول مازادم رو چیکار کنم؟',
+            'الان چی بخرم؟',
             'کجا بیشتر خرج کردم؟',
             ...(data.inbox.length ? ['پیامک‌های منتظر'] : []),
           ].map((q) => <button key={q} type="button" onClick={() => { quiet(); heard([q]); }}><Sparkles size={14} aria-hidden="true" />{q}</button>)}
@@ -1056,6 +1221,14 @@ export function WakeSettings() {
           برای این‌که اپ خودش باز شود، اندروید اجازه «نمایش روی برنامه‌های دیگر» را می‌خواهد؛ بدون آن فقط اعلان «مالی من را شنیدم» می‌آید که باید لمسش کنید.{' '}
           <button type="button" className="fin-mini" onClick={() => w.overlaySettings()}>
             دادن اجازه
+          </button>
+        </p>
+      ) : null}
+      {st.on && w.batterySettings ? (
+        <p className="wake-row muted small">
+          برای اینکه با بستن اپ، اندروید یا شیائومی/سامسونگ شنیدن «مالی من» را متوقف نکند:{' '}
+          <button type="button" className="fin-mini" onClick={() => w.batterySettings!()}>
+            حذف محدودیت باتری
           </button>
         </p>
       ) : null}

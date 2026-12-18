@@ -1,7 +1,8 @@
 import { fetchJson } from '@/lib/http';
 import { num, isNum } from '@/lib/num';
+import { fetchWallexTetherHistory } from './wallex';
 
-const BASE = 'https://api.nobitex.ir';
+const BASE = 'https://apiv2.nobitex.ir';
 
 export async function fetchNobitexStats() {
   const json = await fetchJson(`${BASE}/market/stats?srcCurrency=usdt,btc,eth&dstCurrency=rls,usdt`, { timeoutMs: 7000, retries: 0 });
@@ -37,16 +38,23 @@ export async function fetchNobitexTradable(symbols: string[]): Promise<string[]>
     .map(([k]) => k.split('-')[0]);
 }
 
-/** Daily closes; Nobitex UDF returns { s, t[], c[] } */
+/** Daily closes; Nobitex UDF returns { s, t[], c[] } — falls back to Wallex for USDTIRT when UDF is WAF-blocked */
 export async function fetchNobitexDaily(symbol: string, days = 420): Promise<[number, number][]> {
   const to = Math.floor(Date.now() / 1000);
   const from = to - days * 86400;
-  const json = await fetchJson(`${BASE}/market/udf/history?symbol=${symbol}&resolution=D&from=${from}&to=${to}`, {
-    timeoutMs: 8500, retries: 0,
-  });
-  if (json?.s !== 'ok' || !Array.isArray(json.t) || !Array.isArray(json.c) || json.t.length !== json.c.length) throw new Error(`UDF ${symbol}: ${json?.s ?? 'bad response'}`);
-  const points = json.t.map((t: number, i: number) => [num(t) * 1000, num(json.c[i])] as [number, number])
-    .filter(([ms, c]: [number, number]) => isNum(ms) && ms > 0 && ms <= to * 1000 && isNum(c) && c > 0);
-  if (!points.length) throw new Error('Nobitex: empty price history');
-  return points;
+  try {
+    const json = await fetchJson(`${BASE}/market/udf/history?symbol=${symbol}&resolution=D&from=${from}&to=${to}`, {
+      timeoutMs: 8500, retries: 0,
+    });
+    if (json?.s !== 'ok' || !Array.isArray(json.t) || !Array.isArray(json.c) || json.t.length !== json.c.length) {
+      throw new Error(`UDF ${symbol}: ${json?.s ?? 'bad response'}`);
+    }
+    const points = json.t.map((t: number, i: number) => [num(t) * 1000, num(json.c[i])] as [number, number])
+      .filter(([ms, c]: [number, number]) => isNum(ms) && ms > 0 && ms <= to * 1000 && isNum(c) && c > 0);
+    if (!points.length) throw new Error('Nobitex: empty price history');
+    return points;
+  } catch (e) {
+    if (symbol.toUpperCase() === 'USDTIRT') return fetchWallexTetherHistory(days);
+    throw e;
+  }
 }

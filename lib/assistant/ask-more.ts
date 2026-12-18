@@ -16,6 +16,7 @@ import { amountIn, clean, dateWords, numToWords, tokens } from '../finance/voice
 import { fluentMoneyWords } from '../voice-io';
 import { assetIn, periodDays, type AssetInfo } from './ask';
 import { liquidityPlan } from '../finance/planning';
+import { buildProactiveQueue } from './proactive';
 
 export type MoreQ =
   | { type: 'cashPlan'; days: 30 | 90 }
@@ -32,6 +33,8 @@ export type MoreQ =
   | { type: 'addGoal'; name: string; targetRial: number; months: number }
   | { type: 'assetsPerf'; assetId: string | null }
   | { type: 'addAsset'; key: MarketKey; label: string; spoken: string; qty: number; costRial: number | null }
+  | { type: 'addAccount'; name: string; kind: 'bank' | 'cash'; openingRial: number }
+  | { type: 'proactiveCheck' }
   | { type: 'inboxReview' }
   | { type: 'undoLast' }
   | { type: 'askAdvisor'; question: string }
@@ -52,6 +55,7 @@ export interface MoreReply {
     | { type: 'shopAdd'; names: string[]; label: string }
     | { type: 'setBudget'; categoryId: string; categoryName: string; monthlyRial: number; label: string }
     | { type: 'addAsset'; key: MarketKey; name: string; qty: number; costRial: number | null; label: string }
+    | { type: 'addAccount'; name: string; kind: 'bank' | 'cash'; openingRial: number; label: string }
     | { type: 'addGoal'; name: string; targetRial: number; targetDate: Iso; label: string }
     | { type: 'settleDue'; due: Due; accountId: string; label: string }
     | { type: 'approveInbox'; ids: string[]; label: string }
@@ -165,6 +169,23 @@ export function parseMore(d: FinanceData, raw: string, today: Iso): MoreQ | null
   // pending SMS / import inbox review (when not asking to open the page)
   if (!OPEN.test(c) && /(پیامک ?های منتظر|صف پیامک|پیامک ?های ثبت ?نشده|پیامک جدید چی|چند تا پیامک مونده)/.test(c)) {
     return { type: 'inboxReview' };
+  }
+
+  // proactive completeness / missing items check
+  if (/(چی مونده|چی باید ثبت|چی لازمه ثبت|چیا رو ثبت نکردم|چک ?لیست ثبت|بررسی خودکار|همه چیز ثبت|موردی مونده)/.test(c)) {
+    return { type: 'proactiveCheck' };
+  }
+
+  // add bank or cash account: «حساب ملت با موجودی بیست میلیون اضافه کن»
+  if (/(حساب|کارت|کیف ?پول) /.test(` ${c} `) && /(اضافه کن|بساز|بذار|بزار|تعریف کن)/.test(c)) {
+    const kind: 'bank' | 'cash' = /کیف ?پول|نقد/.test(c) ? 'cash' : 'bank';
+    const amt = amountIn(tokens(c), false);
+    const openingRial = amt ? amt.rial : 0;
+    const afterAcc = c.match(/(?:حساب|کارت|کیف ?پول)\s+([^\s]+(?:\s+[^\s]+)?)/);
+    const stopWords = new Set(['با', 'به', 'را', 'رو', 'موجودی', 'اضافه', 'بساز', 'بذار', 'بزار', 'تعریف', 'کن', 'جدید']);
+    const parts = (afterAcc?.[1] ?? '').split(' ').filter((w) => w && !stopWords.has(w) && !/^\d/.test(w));
+    const name = parts.length ? parts.join(' ') : kind === 'cash' ? 'کیف پول' : 'حساب بانکی جدید';
+    return { type: 'addAccount', name, kind, openingRial };
   }
 
   // 3-pillar economy queries (only when not a budget/goal/asset specific query)
@@ -690,6 +711,33 @@ export function answerMore(d: FinanceData, items: PriceItem[], today: Iso, q: Mo
         speech: 'توی میز کارگزار، پیشنهادهای خرید و فروش بورس و لانگ و شورت کریپتو با حد ضرر و سود و اهرم آماده است. صفحه میز کارگزار رو باز کنم؟',
         action: { type: 'nav', href: '/market', label: 'میز کارگزار و بازار' },
         link: { href: '/market', label: 'باز کردن میز کارگزار' },
+      };
+    }
+
+    case 'addAccount': {
+      const lbl = `${q.name} (موجودی ${toman(q.openingRial)})`;
+      return {
+        text: `حساب «${q.name}» از نوع ${q.kind === 'cash' ? 'نقد' : 'بانکی'} با موجودی اولیه ${toman(q.openingRial)} اضافه شود؟`,
+        speech: `حساب ${q.name} با موجودی ${q.openingRial > 0 ? fluentMoneyWords(q.openingRial) : 'صفر تومان'} رو اضافه کنم؟`,
+        action: { type: 'addAccount', name: q.name, kind: q.kind, openingRial: q.openingRial, label: lbl },
+        link: { href: '/accounts', label: 'حساب و دارایی' },
+      };
+    }
+
+    case 'proactiveCheck': {
+      const items = buildProactiveQueue(d, today);
+      if (!items.length) {
+        return {
+          text: 'همه چیز به‌روز و مرتب است؛ پیامک منتظر، قسط یا درآمد عقب‌افتاده و کسری ثبتی ندارید.',
+          speech: 'همه چیزت مرتب و ثبت شده‌ست؛ مورد جدیدی برای ثبت نداری.',
+        };
+      }
+      const first = items[0];
+      return {
+        text: `از ${fa(items.length)} مورد نیازمند ثبت، مورد اول (${first.title}): ${first.prompt}`,
+        speech: `${numToWords(items.length)} مورد برای بررسی داری. اولیش: ${first.speech}`,
+        action: first.action,
+        link: first.link,
       };
     }
   }

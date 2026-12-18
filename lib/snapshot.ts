@@ -8,6 +8,8 @@ import { fetchTgjuSlim, parseTgju } from '@/lib/sources/tgju';
 import { fetchGoldApi, fetchSilverOunce, hasRecentMetalTimestamp, parseGoldApi } from '@/lib/sources/goldapi';
 import { fetchNobitexStats, fetchNobitexTradable, parseNobitex } from '@/lib/sources/nobitex';
 import { fetchBrsGoldCurrency, fetchBrsIndex, fetchBrsSymbols, parseBrsIndex, parseBrsSymbols, parseBrsTetherRial, type TseSymbol } from '@/lib/sources/brsapi';
+import { fetchDxyQuote } from '@/lib/sources/dxy';
+import { fetchShakhesbanStocks } from '@/lib/sources/shakhesban';
 import { fetchWallexMarkets } from '@/lib/sources/wallex';
 import { fetchCgMarkets, type CgCoin } from '@/lib/sources/coingecko';
 import { isoToJalaliLabel } from '@/lib/jalali';
@@ -85,7 +87,7 @@ async function buildSnapshot(): Promise<Snapshot> {
   // 240 s in-session + 3600 s off-session ≈ 80 req/day worst case.
   const tseTtl = isTseSessionOpen(now) ? Number(process.env.TSE_SESSION_TTL_SEC || 240) : Number(process.env.TSE_OFFHOURS_TTL_SEC || 3600);
 
-  const [tgjuR, goldR, silverR, nobR, wallexR, idxR, symR, gcR, cgR, memeR, inputs, adjusted] = await Promise.all([
+  const [tgjuR, goldR, silverR, nobR, wallexR, idxR, symR, gcR, cgR, memeR, dxyR, shakhesbanR, inputs, adjusted] = await Promise.all([
     cachedSource('tgju', 60, fetchTgjuSlim),
     cachedSource('goldapi', 60, fetchGoldApi),
     cachedSource('goldapiSilver', 120, fetchSilverOunce),
@@ -96,6 +98,8 @@ async function buildSnapshot(): Promise<Snapshot> {
     cachedSource('brsGoldCurrency', 120, fetchBrsGoldCurrency, 4 * 24 * 3600), // USDT fallback when Nobitex is blocked
     cachedSource<CgCoin[]>('cgMarkets', 300, () => fetchCgMarkets(undefined, 250), 6 * 3600),
     cachedSource<CgCoin[]>('cgMemes', 300, () => fetchCgMarkets('meme-token', 120), 6 * 3600),
+    cachedSource('dxy', 300, fetchDxyQuote, 4 * 24 * 3600),
+    cachedSource('shakhesbanStocks', tseTtl, fetchShakhesbanStocks, 4 * 24 * 3600),
     loadSeriesInputs(),
     cacheKv.get<Record<string, AdjustedLevels>>(TSE_ADJUSTED_KEY),
   ]);
@@ -116,8 +120,10 @@ async function buildSnapshot(): Promise<Snapshot> {
     : wallexRecent && wallexR.data?.usdtRls ? wallexR.data : nobitexRecent && nb.usdtRls ? nb : null;
   const cryptoStatus = localCrypto === nb ? nobR.status : wallexR.status;
   const cryptoVenue = localCrypto === nb ? 'نوبیتکس' : localCrypto ? 'والکس' : undefined;
-  const idx = isRecentSource(idxR.status, tseTtl * 3) ? parseBrsIndex(idxR.data) : null;
-  const symbols = symR.data ? parseBrsSymbols(symR.data) : null;
+  const brsIdx = isRecentSource(idxR.status, tseTtl * 3) ? parseBrsIndex(idxR.data) : null;
+  const idx = brsIdx ?? (tgjuRecent && tg.tse ? { value: tg.tse.price, changePct: tg.tse.changePct } : null);
+  const brsSymbols = symR.data ? parseBrsSymbols(symR.data) : null;
+  const symbols = brsSymbols?.length ? brsSymbols : (shakhesbanR.data?.length ? shakhesbanR.data : null);
 
   const usdR = tg.usd?.price ?? null; // rial
   const brsTether = isRecentSource(gcR.status) ? parseBrsTetherRial(gcR.data, usdR) : null;
@@ -173,7 +179,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     { key: 'eth', label: 'اتریوم', price: ethUsd, unit: 'usd', changePct: cgFind('ethereum')?.price_change_percentage_24h_in_currency ?? localCrypto?.ethUsdt?.changePct ?? null },
     { key: 'tse', label: 'شاخص کل بورس', price: idx?.value ?? null, unit: 'point', changePct: idx?.changePct ?? null },
     { key: 'oilBrent', label: 'نفت برنت', price: tg.oilBrent?.price ?? null, unit: 'usd', changePct: tg.oilBrent?.changePct ?? null },
-    { key: 'dxy', label: 'قدرت دلار (DXY)', price: tg.dxy?.price ?? null, unit: 'point', changePct: tg.dxy?.changePct ?? null },
+    { key: 'dxy', label: 'قدرت دلار (DXY)', price: tg.dxy?.price ?? dxyR.data?.price ?? null, unit: 'point', changePct: tg.dxy?.changePct ?? dxyR.data?.changePct ?? null },
   ];
 
   // ── rolling history (daily every 10 min at most, TSE symbols every 20 min, intraday every 10 min) ──
@@ -279,9 +285,14 @@ async function buildSnapshot(): Promise<Snapshot> {
 
   // ── TSE screen ──
   const tseSeries = seriesByKey.get('tse')!;
+  const symAge = isRecentSource(symR.status) && brsSymbols?.length
+    ? symR.status.ageSec
+    : isRecentSource(shakhesbanR.status)
+      ? shakhesbanR.status.ageSec
+      : null;
   const stocks = {
     ...screenTse(symbols, tseStore, tseSeries.prices),
-    opportunities: buildStockOpportunities(symbols, adjusted, now, isRecentSource(symR.status) ? symR.status.ageSec : null),
+    opportunities: buildStockOpportunities(symbols, adjusted, now, symAge),
   };
 
   // ── scenarios ──
@@ -299,7 +310,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     tgjuR.status,
     { ...goldR.status, stale: goldR.status.stale || !goldRecent },
     { ...silverR.status, stale: silverR.status.stale || !useGoldApiSilver },
-    ...[nobR, wallexR, idxR, symR, gcR, cgR, memeR].map((r) => r.status),
+    ...[nobR, wallexR, idxR, symR, gcR, shakhesbanR, dxyR, cgR, memeR].map((r) => r.status),
     ...inputs.statuses,
   ];
   if (tradR.status) sources.push(tradR.status);

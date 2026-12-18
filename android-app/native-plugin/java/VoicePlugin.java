@@ -283,6 +283,19 @@ public class VoicePlugin extends Plugin {
         call.resolve();
     }
 
+    /** Battery optimization settings so aggressive OEMs (Xiaomi/Samsung) do not kill WakeService. */
+    @PluginMethod
+    public void batterySettings(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            ctx.startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) {
+            ctx.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+        call.resolve();
+    }
+
     /** A wake that heard nothing after it: back to whatever was on screen before. */
     @PluginMethod
     public void moveToBack(PluginCall call) {
@@ -621,8 +634,19 @@ public class VoicePlugin extends Plugin {
             state("speech");
         }
 
+        private long lastLevelAt = 0;
+
         @Override
-        public void onRmsChanged(float rmsdB) {}
+        public void onRmsChanged(float rmsdB) {
+            if (!hasListeners("level")) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now - lastLevelAt < 50) return;
+            lastLevelAt = now;
+            float norm = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f));
+            JSObject e = new JSObject();
+            e.put("level", norm);
+            notifyListeners("level", e);
+        }
 
         @Override
         public void onBufferReceived(byte[] buffer) {}

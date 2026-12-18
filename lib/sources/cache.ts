@@ -24,6 +24,8 @@ export const SOURCE_LABELS: Record<string, string> = {
   brsIndex: 'BrsApi (شاخص کل)',
   brsSymbols: 'BrsApi (نمادها)',
   brsGoldCurrency: 'BrsApi (طلا و ارز، پشتیبان تتر)',
+  shakhesbanStocks: 'شاخص‌بان (نمادهای بورس)',
+  dxy: 'شاخص دلار جهانی (DXY)',
   cgMarkets: 'CoinGecko (بازار کریپتو)',
   cgMemes: 'CoinGecko (میم‌کوین‌ها)',
   nobitexScreen: 'نوبیتکس (نمادهای قابل معامله)',
