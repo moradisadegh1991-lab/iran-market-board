@@ -8,6 +8,7 @@ import { untouchedValueToman, type LiveSession, type LiveTrade } from '@/lib/eng
 import { holdingsForLive } from '@/lib/finance/compare';
 import { useFinance } from '../finance/FinanceProvider';
 import Link from 'next/link';
+import TradingHubNav from './TradingHubNav';
 import { AdminActions, Chips, MultiChips, PageHead, Pct, Toggle } from '../ui';
 import TradeEntry, { tomanWords } from '../TradeEntry';
 import { useNotify } from '../NotifyProvider';
@@ -181,6 +182,7 @@ export default function LiveView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="معامله برخط">
         معامله کاغذی روی قیمت واقعی بازار — بدون پول واقعی. همان موتور و قواعد شبیه‌ساز، این‌بار روی داده زنده.
       </PageHead>

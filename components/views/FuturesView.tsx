@@ -12,6 +12,7 @@ import type { FuturesBacktest } from '@/lib/futures-data';
 import { callFutures, futFillNote, FUT_TICK_MS, loadFutures, saveFutures, type FutAction } from '@/lib/futures-local';
 import { useNotify } from '../NotifyProvider';
 import { useSnapshot } from '../SnapshotProvider';
+import TradingHubNav from './TradingHubNav';
 import { Chips, Empty, PageHead, Pct } from '../ui';
 import { usePicks } from '../swing/CoinPicks';
 import { cachedBasis, currentBasis } from '@/lib/aban/basis-store';
@@ -215,6 +216,7 @@ export default function FuturesView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="فیوچرز (اهرم)">
         معامله قرارداد دائمی با اهرم، کاغذی و روی قیمت واقعی: لیکویید با همان فرمول صرافی، فاندینگ هر ۸ ساعت و کارمزد هر طرف. هیچ سفارشی به صرافی نمی‌رود.
       </PageHead>

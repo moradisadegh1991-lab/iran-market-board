@@ -29,7 +29,22 @@ export function speakable(text: string): string {
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/(\d)[٬,](?=\d{3}\b)/g, '$1')
-    .replace(/(\d+)[٫.](\d+)/g, (_, a: string, b: string) => `${numToWords(+a)} ممیز ${numToWords(+b)}`)
+    .replace(/(^|[\s(«])[-−](?=\d)/g, '$1منفی ')
+    .replace(/(\d+)\s*×/g, (_, n: string) => `${numToWords(+n)} برابر`)
+    .replace(/\bBTC\b/gi, 'بیت کوین')
+    .replace(/\bETH\b/gi, 'اتریوم')
+    .replace(/\bUSDT\b/gi, 'تتر')
+    .replace(/\bUSD\b/gi, 'دلار')
+    .replace(/\bTP1\b/gi, 'هدف اول')
+    .replace(/\bTP2\b/gi, 'هدف دوم')
+    .replace(/\bTP3\b/gi, 'هدف سوم')
+    .replace(/\bSL\b/gi, 'حد ضرر')
+    .replace(/\bP\/E\b/gi, 'پی به ای')
+    .replace(/\bRSI\b/gi, 'آر اس آی')
+    .replace(/(\d+)[٫.](\d+)/g, (_, a: string, b: string) => {
+      const frac = b.replace(/0+$/, '');
+      return frac ? `${numToWords(+a)} ممیز ${numToWords(+frac)}` : numToWords(+a);
+    })
     .replace(/\d+/g, (d, at: number, all: string) => (month.test(all.slice(at + d.length)) && +d >= 1 && +d <= 31 ? ordinal(+d) : numToWords(+d)))
     .replace(/[٪%]/g, ' درصد')
     .replace(/[‹›«»()[\]{}"—–]/g, ' ')
@@ -59,29 +74,53 @@ const SPOKEN: [RegExp, string][] = [
   [/(^|\s)(ن?)آمد/g, '$1$2اومد'],
   [/بگویید/g, 'بگید'],
   [/بگویی(?=\s|$)/g, 'بگی'],
+  [/یکصد/g, 'صد'],
+  [/می[\u200c ]?خواهم/g, 'می\u200cخوام'],
+  [/نمی[\u200c ]?خواهم/g, 'نمی\u200cخوام'],
+  [/بگذارم/g, 'بذارم'],
+  [/بگذارید/g, 'بذارید'],
   [/(^|\s)هستند/g, '$1هستن'],
   [/(^|\s)بودند/g, '$1بودن'],
   [/(^|\s)شدند/g, '$1شدن'],
 ];
 
 /**
+ * Fluent spoken approximation of large Rial amounts (in toman words) for summaries and advice,
+ * avoiding robotic digit-by-digit recitation while exact transaction read-backs keep amountWords().
+ */
+export function fluentMoneyWords(rial: number): string {
+  const toman = Math.abs(rial) / 10;
+  let rounded: number;
+  if (toman >= 100_000_000) rounded = Math.round(toman / 500_000) * 500_000;
+  else if (toman >= 10_000_000) rounded = Math.round(toman / 100_000) * 100_000;
+  else if (toman >= 1_000_000) rounded = Math.round(toman / 50_000) * 50_000;
+  else if (toman >= 10_000) rounded = Math.round(toman / 1_000) * 1_000;
+  else rounded = Math.round(toman);
+  return `${numToWords(rounded)} تومان`;
+}
+
+/**
  * The assistant speaks like a person, not a newsreader: «تومن» not «تومان», «می‌شه», «چیه», «است» folded into the
- * word («تومنه», «بالاست»), and «و» said the way it is said — joined to the word before («دویستُ شصتُ هشت»),
- * which the voice reads «devisto shasto hasht» instead of a stressed «va» with a pause (measured on the
- * phonemizer: rule 73). A bare «نه» that is the number nine becomes «نُه».
+ * word («تومنه», «بالاست»), natural «دو و نیم میلیون» phrasing, and «و» joined smoothly without Piper's «سیا پنج»
+ * glitch on words ending in «ی». A bare «نه» that is the number nine becomes «نُه».
  */
 export function colloquial(text: string): string {
   let t = ` ${text} `;
   for (const [rx, to] of SPOKEN) t = t.replace(rx, to);
   // «… X است.» → «… Xه.» (X ends in a vowel: «بالاست»; in a silent «ه»: just «رفته»)
   t = t.replace(/(\S+) است(?=[\s.،؛!؟?]|$)/g, (_, w: string) => (/[اوآ]$/.test(w) ? `${w}ست` : /ه$/.test(w) ? w : `${w}ه`));
+  // Natural Persian half-millions / half-billions before clitic «و» pass
+  t = t.replace(/(^|\s)یک میلیون و پونصد هزار(?=\s+(?:تومن|ریال|دلار)|[\s.،؛!؟?]|$)/g, '$1یک و نیم میلیون');
+  t = t.replace(/(^|\s)(دو|سه|چهار|پنج|شش|هفت|هشت|نه) میلیون و پونصد هزار(?=\s+(?:تومن|ریال|دلار)|[\s.،؛!؟?]|$)/g, '$1$2 و نیم میلیون');
+  t = t.replace(/(^|\s)(یک|دو|سه|چهار|پنج|شش|هفت|هشت|نه) میلیارد و پونصد میلیون(?=\s+(?:تومن|ریال|دلار)|[\s.،؛!؟?]|$)/g, '$1$2 و نیم میلیارد');
+  // Light pause after میلیارد when both میلیون and هزار follow
+  t = t.replace(/(^|\s)(میلیارد) و ([^.،؛!؟?\n]*? میلیون [^.،؛!؟?\n]*? هزار)(?=[\s.،؛!؟?]|$)/g, '$1$2، و $3');
   // the number nine: the phonemizer reads a bare «نه» as «na» (“no”) — «نود و نه» came out «نود وَ نَه»
   t = t.replace(/((?:^|\s)(?:بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد|هزار|میلیون|میلیارد) و )نه(?=[\s.،؛!؟?]|$)/g, '$1نُه');
   t = t.replace(/(^|\s)نه(?=\s+(?:هزار|میلیون|میلیارد|درصد|دهم|تومن|ریال|روز|ماه|سال|سکه|گرم|دلار|ممیز)(?=[\s.،؛!؟?]|$))/g, '$1نُه');
   t = t.replace(/(^|\s)نه(?= و (?:یک|دو|سه|چهار|پنج|شش|هفت|هشت|نیم|ده|یازده|دوازده|بیست|سی|چهل|پنجاه|شصت|هفتاد|هشتاد|نود|صد)(?=[\s.،؛!؟?]|$))/g, '$1نُه');
-  // «X و Y» → «Xُ Y» («دویستُ شصت»: devisto shast; «سیُ پنج»: sio panj); after «ا», «و» or a silent «ه» it stays a
-  // separate «وُ» («بالا وُ پایین», «دو وُ نیم», «هزینه وُ درآمد»)
-  t = t.replace(/(\S+) و (?=\S)/g, (_, w: string) => (/[اآوهۀ]$/.test(w) ? `${w} وُ ` : `${w}ُ `));
+  // «X و Y» → «Xُ Y»; after «ا», «و», silent «ه», «ۀ», «ی» or punctuation (so «سی و پنج» stays «سی وُ پنج»)
+  t = t.replace(/(\S+) و (?=\S)/g, (_, w: string) => (/[اآوهۀی،,.؛!؟]$/.test(w) ? `${w} وُ ` : `${w}ُ `));
   return t.replace(/\s+/g, ' ').trim();
 }
 
@@ -379,23 +418,61 @@ export function webVoiceIO(Rec: (new () => SR) | null, voice: SpeechSynthesisVoi
     },
     stop() { try { rec?.stop(); } catch { cancelListen?.(); } },
     cancel() { cancelListen?.(); },
-    speak(text) {
+    async speak(text) {
       hush();
-      if (!voice) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        const u = new SpeechSynthesisUtterance(colloquial(speakable(text)));
-        const finish = () => {
-          clearTimeout(timer);
-          u.onend = null; u.onerror = null;
-          if (finishSpeech === finish) finishSpeech = null;
-          resolve();
-        };
-        const timer = setTimeout(() => { finish(); window.speechSynthesis?.cancel(); }, 120_000);
-        finishSpeech = finish;
-        u.voice = voice; u.lang = voice.lang; u.rate = voicePref().speed;
-        u.onend = finish; u.onerror = finish;
-        try { window.speechSynthesis.speak(u); } catch { finish(); }
-      });
+      if (!voice) return;
+      const clauses = colloquial(speakable(text))
+        .split(/(?<=[.!؟?؛\n])\s+/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (!clauses.length) return;
+      let aborted = false;
+      const prevHush = finishSpeech;
+      void prevHush;
+      for (let i = 0; i < clauses.length; i++) {
+        if (aborted) break;
+        await new Promise<void>((resolve) => {
+          const u = new SpeechSynthesisUtterance(clauses[i]);
+          const finish = (cancelled = false) => {
+            clearTimeout(timer);
+            u.onend = null;
+            u.onerror = null;
+            if (cancelled) aborted = true;
+            if (finishSpeech === cancelHandler) finishSpeech = null;
+            resolve();
+          };
+          const cancelHandler = () => finish(true);
+          const timer = setTimeout(() => {
+            finish(false);
+            window.speechSynthesis?.cancel();
+          }, 45_000);
+          finishSpeech = cancelHandler;
+          u.voice = voice;
+          u.lang = voice.lang;
+          u.rate = voicePref().speed;
+          u.onend = () => finish(false);
+          u.onerror = () => finish(false);
+          try {
+            window.speechSynthesis.speak(u);
+          } catch {
+            finish(false);
+          }
+        });
+        if (!aborted && i < clauses.length - 1) {
+          await new Promise<void>((r) => {
+            const pauseTimer = setTimeout(() => {
+              if (finishSpeech === pauseCancel) finishSpeech = null;
+              r();
+            }, 100);
+            const pauseCancel = () => {
+              clearTimeout(pauseTimer);
+              aborted = true;
+              r();
+            };
+            finishSpeech = pauseCancel;
+          });
+        }
+      }
     },
     hush,
   };

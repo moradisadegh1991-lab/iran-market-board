@@ -12,6 +12,7 @@
 //    `direction` is null and the user decides.
 import { isoToJalali, jalaliMonthLength, jalaliToIso } from '@/lib/jalali';
 import { bookLend, LEND_LABEL, type LendKind } from './lending';
+import { settleLoanFromTxn } from './loan-match';
 import { newId, type FinanceData, type Iso, type Staged } from './model';
 
 // ── text helpers ───────────────────────────────────────────────────────────
@@ -685,6 +686,8 @@ export interface CommitInput {
   /** lend-out / lend-in: which loan, and with whom */
   lendKind?: LendKind | null;
   person?: string | null;
+  /** expense paying an installment: links and settles that loan once without duplicating */
+  loanId?: string | null;
 }
 
 /**
@@ -715,6 +718,14 @@ export function commitStaged(d: FinanceData, id: string, inp: CommitInput): stri
     return 'برای انتقال، حساب دیگر را انتخاب کنید.';
   const kind: 'expense' | 'income' | 'transfer' = inp.choice === 'expense' || inp.choice === 'income' ? inp.choice : 'transfer';
   const cat = !transfer && inp.categoryId && d.categories.some((c) => c.id === inp.categoryId && c.kind === kind) ? inp.categoryId : null;
+  if (inp.choice === 'expense' && inp.loanId) {
+    const res = settleLoanFromTxn(d, { loanId: inp.loanId, accountId: inp.accountId, date, amountRial: Math.round(amountRial), sms: s });
+    if (typeof res === 'string') return res;
+    const key = memoryKey(s.description);
+    if (cat && key && !isGenericMemoryKey(key)) d.catMemory[key] = cat;
+    if (cat && inp.partyKey) d.catMemory[inp.partyKey] = cat;
+    return null;
+  }
   d.txns.push({
     id: newId('t'),
     date,

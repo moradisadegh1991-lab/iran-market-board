@@ -112,6 +112,7 @@ export const PAGE_ICON: Record<string, LucideIcon> = {
   '/tools': Calculator,
   '/advisor': MessagesSquare,
   '/market': TrendingUp,
+  '/growth': TrendingUp,
   '/charts': ChartCandlestick,
   '/scenarios': Telescope,
   '/risk': Scale,

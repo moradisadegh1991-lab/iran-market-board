@@ -19,6 +19,7 @@
 // («پنجاه تومن» often means fifty thousand) is asked about, and the read-back says the amount in words.
 import { addDays, daysBetween } from './calc';
 import { isGenericMemoryKey, memoryKey, norm } from './importers';
+import { isInstallmentLike, matchLoansForPayment, settleLoanFromTxn } from './loan-match';
 import { newId, type FinanceData, type Iso, type Txn, type TxnKind } from './model';
 import { isoToJalali, jalaliMonthLength, jalaliToIso, JALALI_MONTHS } from '../jalali';
 
@@ -320,10 +321,10 @@ export function dateWords(iso: Iso, today: Iso): string {
 // ── kind, account, category ────────────────────────────────────────────────
 
 const has = (text: string, rx: RegExp) => rx.test(` ${text} `);
-const RX_TRANSFER = / (انتقال|منتقل|جابه ?جا|جابجا)/;
+const RX_TRANSFER = / (انتقال|انتقال دادم|منتقل|جابه ?جا|جابجا|کارت به کارت|فرستادم به)/;
 const RX_INCOME =
-  / (درآمد|درامد|دریافت|دریافتی|واریز (شد|کرد|کردن|کردند)|ریختن|ریختند|ریخت به حسابم|به حسابم|اومد به حساب|آمد به حساب|فروختم|فروختیم|حقوقم? (اومد|آمد|گرفتم|گرفتیم|ریختن)|سود (گرفتم|اومد|آمد)|طلبم|پس داد|پس دادن)/;
-const RX_EXPENSE = / (هزینه|خرج|خریدم|خریدیم|خرید|پرداخت|پرداختم|پرداختیم|دادم|دادیم|حساب کردم|کرایه دادم|اجاره دادم)( |$)/;
+  / (درآمد|درامد|دریافت|دریافتی|واریز (شد|کرد|کردن|کردند)|ریختن|ریختند|ریخت به حسابم|به حسابم|اومد به حساب|آمد به حساب|فروختم|فروختیم|حقوقم? (اومد|آمد|گرفتم|گرفتیم|ریختن)|سود (گرفتم|اومد|آمد|واریز شد)|طلبم|پس داد|پس دادن|مشتری ریخت|برام زدن|پروژه گرفتم)/;
+const RX_EXPENSE = / (هزینه|خرج|خرج کردم|خرج کردیم|خریدم|خریدیم|خرید|پرداخت|پرداختم|پرداختیم|دادم|دادیم|پول دادم|کارت کشیدم|حساب کردم|حساب شد|کسر شد|کرایه دادم|اجاره دادم|واریز کردم)( |$)/;
 
 /** The kind only when the user said it; both or neither → null, and the assistant asks (rule 3). */
 export function kindIn(text: string): TxnKind | null {
@@ -420,14 +421,25 @@ const CAT_WORDS: Record<string, string[]> = {
     'خواربار',
     'اسنپ فود',
     'اسنپفود',
+    'سوپرمارکت',
+    'نانوایی',
+    'قصابی',
+    'تره بار',
+    'اسنپ شاپ',
+    'تپسی فود',
+    'کافی شاپ',
+    'بستنی',
+    'آبمیوه',
+    'قنادی',
+    'شیرینی',
   ],
   'c-home': ['اجاره', 'رهن', 'اجارهخونه', 'تعمیر', 'لوله', 'مبل', 'وسایل خونه'],
-  'c-bills': ['قبض', 'برق', 'گاز', 'آب', 'تلفن', 'موبایل', 'اینترنت', 'شارژ', 'بسته', 'مخابرات', 'آنتن'],
-  'c-transport': ['بنزین', 'تاکسی', 'اسنپ', 'تپسی', 'مترو', 'اتوبوس', 'پارکینگ', 'ماشین', 'کارواش', 'عوارض', 'بلیت', 'بلیط', 'قطار', 'هواپیما', 'آژانس', 'سوخت', 'تعویض روغن', 'لاستیک'],
-  'c-health': ['دارو', 'داروخانه', 'دکتر', 'پزشک', 'دندون', 'دندان', 'آزمایش', 'بیمارستان', 'درمان', 'ویزیت', 'عینک', 'بیمه'],
+  'c-bills': ['قبض', 'برق', 'گاز', 'آب', 'تلفن', 'موبایل', 'اینترنت', 'شارژ', 'بسته', 'مخابرات', 'آنتن', 'نت', 'بسته نت', 'شارژ ساختمان'],
+  'c-transport': ['بنزین', 'تاکسی', 'اسنپ', 'تپسی', 'مترو', 'اتوبوس', 'پارکینگ', 'ماشین', 'کارواش', 'عوارض', 'بلیت', 'بلیط', 'قطار', 'هواپیما', 'آژانس', 'سوخت', 'تعویض روغن', 'لاستیک', 'تاکسی اینترنتی', 'پمپ بنزین', 'تعمیرگاه', 'مکانیک'],
+  'c-health': ['دارو', 'داروخانه', 'دکتر', 'پزشک', 'دندون', 'دندان', 'آزمایش', 'بیمارستان', 'درمان', 'ویزیت', 'عینک', 'بیمه', 'چکاپ', 'فیزیوتراپی'],
   'c-edu': ['شهریه', 'کتاب', 'کلاس', 'دوره', 'مدرسه', 'دانشگاه', 'آموزش', 'کنکور', 'لوازم التحریر'],
-  'c-shop': ['لباس', 'کفش', 'پیراهن', 'شلوار', 'گوشی', 'لپ تاپ', 'لوازم', 'آرایشی', 'بهداشتی', 'کیف', 'ساعت', 'خرید'],
-  'c-fun': ['سینما', 'تفریح', 'مسافرت', 'سفر', 'هتل', 'کنسرت', 'بازی', 'پارک', 'کافی شاپ', 'رستوران گردی'],
+  'c-shop': ['لباس', 'کفش', 'پیراهن', 'شلوار', 'گوشی', 'لپ تاپ', 'لوازم', 'آرایشی', 'بهداشتی', 'کیف', 'ساعت', 'خرید', 'دیجی کالا', 'دیجیکالا', 'آرایشگاه', 'خشکشویی'],
+  'c-fun': ['سینما', 'تفریح', 'مسافرت', 'سفر', 'هتل', 'کنسرت', 'بازی', 'پارک', 'کافی شاپ', 'رستوران گردی', 'باشگاه', 'استخر'],
   'c-loan': ['قسط', 'اقساط', 'وام', 'بدهی', 'تسهیلات'],
   'c-gift': ['هدیه', 'کادو', 'عیدی', 'کمک', 'صدقه', 'نذر', 'خیریه'],
   'i-salary': ['حقوق', 'دستمزد', 'مزایا', 'پاداش', 'اضافه کار'],
@@ -475,7 +487,7 @@ export function categoryIn(d: FinanceData, text: string, kind: TxnKind | null, n
 
 // filler that is not «what it was for»
 const FILLER = new Set(
-  'از به با برای بابت رو را هم و که این اون اینو اونو یه یک تا چیزی چیز یچیزی من ما کردم کردیم کرد شد بود بودم داشتم امروز دیروز پریروز تومن تومان ریال هزار میلیون میلیارد نیم خریدم خریدیم خرید پرداخت پرداختم دادم دادیم هزینه خرج درآمد دریافت واریز انتقال منتقل حساب کارت بانک کیف پول نقد نقدی ثبت کن بکن لطفا لطفاً بزن اومد آمد ریختن گرفتم گرفتیم پیش قبل روز هفته گذشته'.split(
+  'از به با برای بابت رو را هم و که این اون اینو اونو یه یک تا چیزی چیز یچیزی من ما کردم کردیم کرد شد بود بودم داشتم امروز دیروز پریروز تومن تومان ریال هزار میلیون میلیارد نیم خریدم خریدیم خرید پرداخت پرداختم دادم دادیم هزینه خرج درآمد دریافت واریز انتقال منتقل حساب کارت بانک کیف پول نقد نقدی ثبت کن بکن لطفا لطفاً بزن اومد آمد ریختن گرفتم گرفتیم پیش قبل روز هفته گذشته کشیدم زدم زدن'.split(
     ' ',
   ),
 );
@@ -493,7 +505,7 @@ function noteOf(d: FinanceData, rest: string, amountSpan: Span | null): string {
 
 // ── the conversation ───────────────────────────────────────────────────────
 
-export type Ask = 'open' | 'amount' | 'scale' | 'kind' | 'account' | 'toAccount' | 'category' | 'date' | 'confirm' | 'fix';
+export type Ask = 'open' | 'amount' | 'scale' | 'kind' | 'account' | 'toAccount' | 'category' | 'loan' | 'date' | 'confirm' | 'fix';
 export interface Draft {
   amountRial: number | null;
   /** the amount was said with «هزار/میلیون» or is over 1000 toman, or the user confirmed it */
@@ -502,6 +514,8 @@ export interface Draft {
   accountId: string | null;
   toAccountId: string | null;
   categoryId: string | null;
+  loanId?: string | null;
+  loanChecked?: boolean;
   date: Iso;
   note: string;
 }
@@ -513,6 +527,9 @@ export interface Turn {
   who: 'bot' | 'me';
   text: string;
 }
+export interface VoiceOptions {
+  smart?: boolean;
+}
 export interface VoiceState {
   draft: Draft;
   asking: Ask;
@@ -523,6 +540,10 @@ export interface VoiceState {
   done: null | 'save' | 'cancel';
   /** answers in a row it could not use — the screen leans on the buttons after two */
   misses: number;
+  /** fast smart mode: auto-fills most likely account and skips asking when unambiguous */
+  smart?: boolean;
+  /** true when accountId was smart-filled (not explicitly spoken) */
+  autoAccount?: boolean;
 }
 
 export const KIND_LABEL: Record<TxnKind, string> = { expense: 'هزینه', income: 'درآمد', transfer: 'انتقال' };
@@ -551,7 +572,7 @@ function pickOption(options: Option[], text: string): string | null {
   return null;
 }
 
-export function startVoice(d: FinanceData, today: Iso): VoiceState {
+export function startVoice(d: FinanceData, today: Iso, opts?: VoiceOptions): VoiceState {
   const st: VoiceState = {
     draft: { amountRial: null, scaleOk: false, kind: null, accountId: null, toAccountId: null, categoryId: null, date: today, note: '' },
     asking: 'open',
@@ -560,11 +581,43 @@ export function startVoice(d: FinanceData, today: Iso): VoiceState {
     turns: [],
     done: null,
     misses: 0,
+    smart: !!opts?.smart,
+    autoAccount: false,
   };
   if (!liveAccounts(d).length) return { ...st, done: 'cancel', say: 'اول یک حساب بسازید؛ بعد می‌شود با صدا تراکنش ثبت کرد.' };
-  st.say = 'چه تراکنشی ثبت کنم؟ مثلاً بگو: پنجاه هزار تومن نون خریدم از کیف پول.';
+  st.say = opts?.smart
+    ? 'در ۱۰ ثانیه بگویید چه خرج یا درآمدی بود (مثلاً: پنجاه هزار تومن نون خریدم)؛ بقیه‌اش را خودم حدس می‌زنم.'
+    : 'چه تراکنشی ثبت کنم؟ مثلاً بگو: پنجاه هزار تومن نون خریدم از کیف پول.';
   st.turns = [{ who: 'bot', text: st.say }];
   return st;
+}
+
+/** Smart account picker: item memory → category memory → most used personal account → first active account. */
+export function smartDefaultAccount(d: FinanceData, dr: Pick<Draft, 'note' | 'categoryId'>): string | null {
+  const live = liveAccounts(d).filter((a) => !a.bizId);
+  const pool = live.length ? live : liveAccounts(d);
+  if (!pool.length) return null;
+  const has = (id?: string | null) => !!id && pool.some((a) => a.id === id);
+
+  const mk = memoryKey(dr.note);
+  if (mk && !isGenericMemoryKey(mk)) {
+    const m = d.catMemory[`voice-acc:${mk}`];
+    if (has(m)) return m;
+  }
+  if (dr.categoryId) {
+    const m = d.catMemory[`voice-acc-cat:${dr.categoryId}`];
+    if (has(m)) return m;
+  }
+
+  const counts = new Map<string, number>();
+  const recent = d.txns.slice(-30);
+  for (const t of recent) {
+    if (has(t.accountId)) counts.set(t.accountId, (counts.get(t.accountId) ?? 0) + 1);
+  }
+  if (counts.size) {
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return pool.find((a) => a.kind === 'bank')?.id ?? pool[0].id;
 }
 
 /** Fills the draft from one sentence. `asking` lets a bare answer («ملت», «سی هزار») mean the asked thing. */
@@ -649,7 +702,34 @@ function absorb(d: FinanceData, today: Iso, dr: Draft, text: string, asking: Ask
     const ck = d.categories.find((c) => c.id === n.categoryId)?.kind;
     if (ck && ck !== n.kind) n.categoryId = categoryIn(d, `${rest} ${n.note}`, n.kind, n.note);
   }
-  if (n.kind === 'transfer') n.categoryId = null;
+  if (n.kind === 'transfer') {
+    n.categoryId = null;
+    n.loanId = null;
+    n.loanChecked = false;
+  }
+  if (n.kind === 'income') {
+    n.loanId = null;
+    n.loanChecked = false;
+  }
+  if (asking === 'loan') {
+    const cLoan = clean(text);
+    if (picked === 'none' || /(هیچ ?کدام|هیچکدام|هیچکدوم|عادی|ثبت نشده|مربوط به وام نیست|بدون وام)/.test(cLoan)) {
+      n.loanId = null;
+      n.loanChecked = true;
+      used = true;
+    } else if (picked) {
+      n.loanId = picked;
+      n.loanChecked = true;
+      used = true;
+    } else {
+      const m = matchLoansForPayment(d, today, { amountRial: n.amountRial, text });
+      if (m[0] && m[0].score >= 70) {
+        n.loanId = m[0].loan.id;
+        n.loanChecked = true;
+        used = true;
+      }
+    }
+  }
   // a note alone («هوا چطوره») is not a transaction: something concrete must have been said
   return { draft: n, used, badDate };
 }
@@ -663,15 +743,16 @@ function kindAnswer(text: string): TxnKind | null {
 }
 
 /** What to ask next for this draft — the first thing still missing, then the read-back. */
-function next(d: FinanceData, today: Iso, dr: Draft, prefix = ''): Pick<VoiceState, 'asking' | 'options' | 'say' | 'draft'> {
+function next(d: FinanceData, today: Iso, dr: Draft, prefix = '', opts?: VoiceOptions): Pick<VoiceState, 'asking' | 'options' | 'say' | 'draft' | 'autoAccount'> {
   const accts = liveAccounts(d);
   const n = { ...dr };
-  const q = (asking: Ask, say: string, options: Option[] = []) => ({ asking, options, say: prefix + say, draft: n });
+  let autoAccount = false;
+  const q = (asking: Ask, say: string, options: Option[] = []) => ({ asking, options, say: prefix + say, draft: n, autoAccount });
   if (!n.amountRial) return q('amount', 'مبلغش چقدر بود؟');
   if (!n.scaleOk) {
     const t = n.amountRial / 10;
-    const opts = [n.amountRial, n.amountRial * 1e3, n.amountRial * 1e6].map((r) => ({ key: String(r), label: amountWords(r) }));
-    return q('scale', `${amountWords(n.amountRial)}، یا ${numToWords(t)} هزار تومان؟`, opts);
+    const optsScale = [n.amountRial, n.amountRial * 1e3, n.amountRial * 1e6].map((r) => ({ key: String(r), label: amountWords(r) }));
+    return q('scale', `${amountWords(n.amountRial)}، یا ${numToWords(t)} هزار تومان؟`, optsScale);
   }
   if (!n.kind)
     return q(
@@ -680,13 +761,20 @@ function next(d: FinanceData, today: Iso, dr: Draft, prefix = ''): Pick<VoiceSta
       (['expense', 'income', 'transfer'] as const).map((k) => ({ key: k, label: KIND_LABEL[k] })),
     );
   if (!n.accountId && accts.length === 1) n.accountId = accts[0].id;
+  if (!n.accountId && opts?.smart && n.kind !== 'transfer') {
+    const def = smartDefaultAccount(d, n);
+    if (def) {
+      n.accountId = def;
+      autoAccount = true;
+    }
+  }
   if (!n.accountId) {
-    const opts = accts.map((a) => ({ key: a.id, label: a.name }));
+    const optsAcc = accts.map((a) => ({ key: a.id, label: a.name }));
     const eg = accts
       .slice(0, 3)
       .map((a) => a.name)
       .join('، ');
-    return q('account', n.kind === 'income' ? `به کدام حساب آمد؟ ${eg}؟` : n.kind === 'transfer' ? `از کدام حساب؟ ${eg}؟` : `از کدام حساب یا کارت؟ ${eg}؟`, opts);
+    return q('account', n.kind === 'income' ? `به کدام حساب آمد؟ ${eg}؟` : n.kind === 'transfer' ? `از کدام حساب؟ ${eg}؟` : `از کدام حساب یا کارت؟ ${eg}؟`, optsAcc);
   }
   if (n.kind === 'transfer') {
     if (n.toAccountId === n.accountId) n.toAccountId = null;
@@ -707,7 +795,15 @@ function next(d: FinanceData, today: Iso, dr: Draft, prefix = ''): Pick<VoiceSta
         others.map((a) => ({ key: a.id, label: a.name })),
       );
   } else if (!n.categoryId) {
-    const cats = d.categories.filter((c) => c.kind === n.kind);
+    const baseCats = d.categories.filter((c) => c.kind === n.kind);
+    let cats = baseCats;
+    if (opts?.smart) {
+      const freq = new Map<string, number>();
+      for (const t of d.txns.slice(-60)) {
+        if (t.kind === n.kind && t.categoryId) freq.set(t.categoryId, (freq.get(t.categoryId) ?? 0) + 1);
+      }
+      cats = [...baseCats].sort((a, b) => (freq.get(b.id) ?? 0) - (freq.get(a.id) ?? 0));
+    }
     return q(
       'category',
       `دسته‌اش چیست؟ مثلاً ${cats
@@ -716,6 +812,23 @@ function next(d: FinanceData, today: Iso, dr: Draft, prefix = ''): Pick<VoiceSta
         .join('، ')}.`,
       cats.map((c) => ({ key: c.id, label: `${c.emoji} ${c.name}` })),
     );
+  }
+  if (n.kind === 'expense' && isInstallmentLike({ categoryId: n.categoryId, note: n.note }) && !n.loanChecked) {
+    const matches = matchLoansForPayment(d, today, { amountRial: n.amountRial, text: n.note });
+    if (matches.length > 0) {
+      if (matches[0].score >= 120 && (matches.length === 1 || matches[0].score > matches[1].score + 20)) {
+        n.loanId = matches[0].loan.id;
+        n.loanChecked = true;
+      } else {
+        return q('loan', 'این هزینه قسط کدام وام است؟', [
+          ...matches.map((m) => ({
+            key: m.loan.id,
+            label: `${m.loan.name} (قسط ${(m.nextDue.n ?? 1).toLocaleString('fa-IR')})`,
+          })),
+          { key: 'none', label: 'هزینه عادی (بدون اتصال به وام)' },
+        ]);
+      }
+    }
   }
   return q('confirm', readBack(d, today, n), [
     { key: 'yes', label: 'بله، ثبت کن' },
@@ -727,9 +840,11 @@ function next(d: FinanceData, today: Iso, dr: Draft, prefix = ''): Pick<VoiceSta
 export function readBack(d: FinanceData, today: Iso, n: Draft): string {
   const where = n.kind === 'transfer' ? `از ${accName(d, n.accountId)} به ${accName(d, n.toAccountId)}` : n.kind === 'income' ? `به ${accName(d, n.accountId)}` : `از ${accName(d, n.accountId)}`;
   const parts = [`${amountWords(n.amountRial!)} ${KIND_LABEL[n.kind!]}`];
-  if (n.kind !== 'transfer') parts.push(`دسته ${catName(d, n.categoryId)}`);
+  const loan = n.kind === 'expense' && n.loanId ? d.loans.find((l) => l.id === n.loanId) : null;
+  if (loan) parts.push(`قسط ${numToWords(loan.paidCount + 1)} وام ${loan.name}`);
+  else if (n.kind !== 'transfer') parts.push(`دسته ${catName(d, n.categoryId)}`);
   parts.push(where, dateWords(n.date, today));
-  if (n.note) parts.push(`بابت ${n.note}`);
+  if (n.note && !loan) parts.push(`بابت ${n.note}`);
   const dup = d.txns.some((t) => t.date === n.date && t.amountRial === n.amountRial && t.kind === n.kind);
   return `${parts.join('، ')}.${dup ? ' همین مبلغ در همین روز یک بار ثبت شده.' : ''} ثبت کنم؟`;
 }
@@ -739,6 +854,7 @@ const FIX: [RegExp, Ask][] = [
   [/(نوع|نوعش)/, 'kind'],
   [/(مقصد|به حساب)/, 'toAccount'],
   [/(حساب|کارت|بانک)/, 'account'],
+  [/(کدام وام|وامش)/, 'loan'],
   [/(دسته|دستش|دسته بندی)/, 'category'],
   [/(تاریخ|روز|زمان|کی بود)/, 'date'],
 ];
@@ -765,7 +881,11 @@ export function answer(d: FinanceData, today: Iso, st: VoiceState, heard: string
       const body = clean(a).replace(RX_NO, ' ').trim();
       if (!body) continue;
       const r = absorb(d, today, st.draft, body, 'fix', []);
-      if (r.used) return reply({ ...next(d, today, { ...r.draft, scaleOk: r.draft.scaleOk || r.draft.amountRial === st.draft.amountRial }), misses: 0 }, a);
+      if (r.used) {
+        const nx = next(d, today, { ...r.draft, scaleOk: r.draft.scaleOk || r.draft.amountRial === st.draft.amountRial }, '', { smart: st.smart });
+        const autoAccount = r.draft.accountId !== st.draft.accountId ? false : (st.autoAccount || nx.autoAccount);
+        return reply({ ...nx, autoAccount, misses: 0 }, a);
+      }
       const f = FIX.find(([rx]) => rx.test(body));
       if (f) return reply(askFor(d, today, st.draft, f[1]), a);
     }
@@ -794,7 +914,10 @@ export function answer(d: FinanceData, today: Iso, st: VoiceState, heard: string
       const f = picked ?? FIX.find(([rx]) => rx.test(clean(a)))?.[1];
       if (f) return reply(askFor(d, today, st.draft, f), a);
       const r = absorb(d, today, st.draft, a, 'fix', []);
-      if (r.used) return reply({ ...next(d, today, r.draft), misses: 0 }, a);
+      if (r.used) {
+        const nx = next(d, today, r.draft, '', { smart: st.smart });
+        return reply({ ...nx, autoAccount: r.draft.accountId !== st.draft.accountId ? false : (st.autoAccount || nx.autoAccount), misses: 0 }, a);
+      }
     }
     return reply({ say: `متوجه نشدم. ${st.say}`, misses: st.misses + 1 }, alts[0]);
   }
@@ -805,7 +928,9 @@ export function answer(d: FinanceData, today: Iso, st: VoiceState, heard: string
     const moved = r.used && (st.asking === 'open' || filled(r.draft, st.asking) || r.draft.amountRial !== st.draft.amountRial);
     if (moved) {
       const draft = st.asking === 'account' && r.draft.accountId === null ? st.draft : r.draft;
-      return reply({ ...next(d, today, draft), misses: 0 }, a);
+      const nx = next(d, today, draft, '', { smart: st.smart });
+      const explicitAcc = st.asking === 'account' || (r.draft.accountId !== null && r.draft.accountId !== st.draft.accountId);
+      return reply({ ...nx, autoAccount: explicitAcc ? false : (st.autoAccount || nx.autoAccount), misses: 0 }, a);
     }
   }
   return reply({ say: `متوجه نشدم. ${st.say.replace(/^متوجه نشدم\. /, '')}`, misses: st.misses + 1 }, alts[0]);
@@ -825,6 +950,8 @@ function filled(dr: Draft, asking: Ask): boolean {
       return !!dr.toAccountId;
     case 'category':
       return !!dr.categoryId;
+    case 'loan':
+      return !!dr.loanChecked;
     case 'date':
       return true;
     default:
@@ -839,17 +966,18 @@ function askFor(d: FinanceData, today: Iso, dr: Draft, what: Ask): Partial<Voice
     return { asking: 'date', options: [-0, -1, -2].map((k) => ({ key: `d${-k}`, label: dateWords(addDays(today, k), today) })), say: 'چه روزی بود؟ مثلاً دیروز، یا دوازدهم مهر.', draft: n, misses: 0 };
   }
   if (what === 'amount') ((n.amountRial = null), (n.scaleOk = false));
-  if (what === 'kind') ((n.kind = null), (n.categoryId = null), (n.toAccountId = null));
+  if (what === 'kind') ((n.kind = null), (n.categoryId = null), (n.toAccountId = null), (n.loanId = null), (n.loanChecked = false));
   if (what === 'account') n.accountId = null;
   if (what === 'toAccount') n.toAccountId = null;
-  if (what === 'category') n.categoryId = null;
-  const r = next(d, today, n);
+  if (what === 'category') ((n.categoryId = null), (n.loanId = null), (n.loanChecked = false));
+  if (what === 'loan') ((n.loanId = null), (n.loanChecked = false));
+  const r = next(d, today, n, '', { smart: false });
   // a field the next() fills by itself (the only account) would never be asked: ask it anyway
   if (r.asking === 'confirm' && (what === 'account' || what === 'toAccount')) {
     const accts = liveAccounts(d);
-    return { asking: what, options: accts.map((a) => ({ key: a.id, label: a.name })), say: what === 'account' ? 'کدام حساب؟' : 'به کدام حساب؟', draft: n, misses: 0 };
+    return { asking: what, options: accts.map((a) => ({ key: a.id, label: a.name })), say: what === 'account' ? 'کدام حساب؟' : 'به کدام حساب؟', draft: n, misses: 0, autoAccount: false };
   }
-  return { ...r, misses: 0 };
+  return { ...r, misses: 0, autoAccount: what === 'account' ? false : undefined };
 }
 
 /** Tapping a row of the draft on the screen: ask that field again. */
@@ -879,31 +1007,172 @@ export function choose(d: FinanceData, today: Iso, st: VoiceState, key: string):
   } else if (st.asking === 'account') n.accountId = key;
   else if (st.asking === 'toAccount') n.toAccountId = key;
   else if (st.asking === 'category') n.categoryId = key;
-  else if (st.asking === 'date') n.date = addDays(today, -Number(key.slice(1)));
-  return done(next(d, today, n));
+  else if (st.asking === 'loan') {
+    n.loanId = key === 'none' ? null : key;
+    n.loanChecked = true;
+  } else if (st.asking === 'date') n.date = addDays(today, -Number(key.slice(1)));
+  const nx = next(d, today, n, '', { smart: st.smart });
+  return done({ ...nx, autoAccount: st.asking === 'account' ? false : (st.autoAccount || nx.autoAccount) });
+}
+
+function saveVoiceDraft(d: FinanceData, n: Draft): Txn | null {
+  if (!n.amountRial || n.amountRial <= 0 || !n.kind || !n.accountId) return null;
+  if (!d.accounts.some((a) => a.id === n.accountId)) return null;
+  if (n.kind === 'transfer' && (!n.toAccountId || n.toAccountId === n.accountId)) return null;
+  let t: Txn;
+  if (n.kind === 'expense' && n.loanId) {
+    const res = settleLoanFromTxn(d, { loanId: n.loanId, accountId: n.accountId, date: n.date, amountRial: n.amountRial });
+    if (typeof res === 'string') return null;
+    t = res.txn;
+  } else {
+    t = {
+      id: newId('t'),
+      date: n.date,
+      kind: n.kind,
+      amountRial: n.amountRial,
+      accountId: n.accountId,
+      toAccountId: n.kind === 'transfer' ? n.toAccountId : null,
+      categoryId: n.kind === 'transfer' ? null : n.categoryId,
+      note: n.note || undefined,
+    };
+    d.txns.push(t);
+  }
+  // remember «نون» → خوراک and preferred account for next time
+  const mk = memoryKey(n.note);
+  if (t.categoryId && mk && !isGenericMemoryKey(mk)) {
+    d.catMemory[`voice:${mk}`] = t.categoryId;
+    d.catMemory[`voice-acc:${mk}`] = t.accountId;
+  }
+  if (t.categoryId) d.catMemory[`voice-acc-cat:${t.categoryId}`] = t.accountId;
+  return t;
 }
 
 /** The transaction to record, once the user said yes. Mutates `d` (FinanceProvider.update). */
 export function commitVoice(d: FinanceData, st: VoiceState): Txn | null {
-  const n = st.draft;
-  if (st.done !== 'save' || !n.amountRial || n.amountRial <= 0 || !n.kind || !n.accountId) return null;
-  if (!d.accounts.some((a) => a.id === n.accountId)) return null;
-  if (n.kind === 'transfer' && (!n.toAccountId || n.toAccountId === n.accountId)) return null;
-  const t: Txn = {
-    id: newId('t'),
-    date: n.date,
-    kind: n.kind,
-    amountRial: n.amountRial,
-    accountId: n.accountId,
-    toAccountId: n.kind === 'transfer' ? n.toAccountId : null,
-    categoryId: n.kind === 'transfer' ? null : n.categoryId,
-    note: n.note || undefined,
-  };
-  d.txns.push(t);
-  // remember «نون» → خوراک for next time (only words that name something)
-  const mk = memoryKey(n.note);
-  if (t.categoryId && mk && !isGenericMemoryKey(mk)) d.catMemory[`voice:${mk}`] = t.categoryId;
-  return t;
+  if (st.done !== 'save') return null;
+  return saveVoiceDraft(d, st.draft);
+}
+
+// ── multi-transaction batch voice parser ───────────────────────────────────
+
+export interface BatchItem {
+  draft: Draft;
+  label: string;
+}
+
+export interface BatchResult {
+  items: BatchItem[];
+  text: string;
+  speech: string;
+}
+
+const isNumPiece = (w?: string) => !!w && (isNumWord(w) || segment(w) !== null);
+
+/** Split multi-transaction Persian sentences without ever splitting inside a compound number like «دویست و پنجاه هزار». */
+export function splitBatchClauses(raw: string): string[] {
+  const strong = raw
+    .split(/[\n،,;؛]+|\s+(?:بعدش|بعدشم|همینطور|همچنین|ضمناً|ضمنا)\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const out: string[] = [];
+  for (const part of strong) {
+    const words = clean(part).split(' ').filter(Boolean);
+    const chunks: string[][] = [[]];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (w === 'و' && isNumPiece(words[i - 1]) && isNumPiece(words[i + 1])) {
+        chunks[chunks.length - 1].push(w);
+      } else if (w === 'و' && chunks[chunks.length - 1].length > 0 && i < words.length - 1) {
+        chunks.push([]);
+      } else {
+        chunks[chunks.length - 1].push(w);
+      }
+    }
+    for (const ch of chunks) {
+      const s = ch.join(' ').trim();
+      if (s) out.push(s);
+    }
+  }
+  return out;
+}
+
+/** Parses 2+ transactions spoken in one sentence («سی هزار نون خریدم و پنجاه هزار اسنپ»). Returns null for single transactions. */
+export function parseBatchVoice(d: FinanceData, today: Iso, raw: string, opts?: VoiceOptions): BatchResult | null {
+  const accts = liveAccounts(d);
+  if (!accts.length) return null;
+  const clauses = splitBatchClauses(raw);
+  if (clauses.length < 2) return null;
+
+  const parsed: { draft: Draft; hasDate: boolean; hasKind: boolean; hasAcc: boolean }[] = [];
+  for (const c of clauses) {
+    const base: Draft = { amountRial: null, scaleOk: false, kind: null, accountId: null, toAccountId: null, categoryId: null, date: today, note: '' };
+    const r = absorb(d, today, base, c, 'open', []);
+    if (r.badDate || !r.draft.amountRial || r.draft.amountRial <= 0) continue;
+    parsed.push({
+      draft: r.draft,
+      hasDate: !!dateIn(c, today),
+      hasKind: !!r.draft.kind,
+      hasAcc: !!r.draft.accountId,
+    });
+  }
+  if (parsed.length < 2) return null;
+
+  const sharedDate = parsed.find((p) => p.hasDate)?.draft.date ?? today;
+  const sharedKind = parsed.find((p) => p.hasKind)?.draft.kind ?? 'expense';
+  const sharedAcc = parsed.find((p) => p.hasAcc)?.draft.accountId ?? null;
+  let lastDate = sharedDate;
+  let lastKind = sharedKind;
+  let lastAcc = sharedAcc;
+
+  const items: BatchItem[] = [];
+  for (const p of parsed) {
+    const dr = { ...p.draft };
+    if (p.hasDate) lastDate = dr.date;
+    else dr.date = lastDate;
+
+    if (p.hasKind) lastKind = dr.kind!;
+    else dr.kind = lastKind;
+
+    if (!dr.categoryId && dr.kind !== 'transfer') {
+      dr.categoryId =
+        categoryIn(d, dr.note, dr.kind, dr.note) ??
+        d.categories.find((c) => c.kind === dr.kind && /^(c|i)-other$/.test(c.id))?.id ??
+        d.categories.find((c) => c.kind === dr.kind)?.id ??
+        null;
+    }
+
+    if (p.hasAcc) lastAcc = dr.accountId!;
+    else if (lastAcc) dr.accountId = lastAcc;
+    else if (opts?.smart) dr.accountId = smartDefaultAccount(d, dr);
+    else dr.accountId = accts[0].id;
+
+    if (dr.kind === 'transfer' && (!dr.toAccountId || dr.toAccountId === dr.accountId)) {
+      const other = accts.find((a) => a.id !== dr.accountId)?.id ?? null;
+      if (!other) dr.kind = 'expense';
+      else dr.toAccountId = other;
+    }
+    dr.scaleOk = true;
+
+    const cat = dr.kind === 'transfer' ? 'انتقال' : catName(d, dr.categoryId);
+    const label = [dr.note || cat, `${(dr.amountRial! / 10).toLocaleString('fa-IR')} تومان`].filter(Boolean).join(' — ');
+    items.push({ draft: dr, label });
+  }
+
+  const totalRial = items.reduce((s, it) => s + (it.draft.amountRial ?? 0), 0);
+  const text = `${items.length.toLocaleString('fa-IR')} تراکنش شناسایی شد (جمع ${(totalRial / 10).toLocaleString('fa-IR')} تومان): ${items.map((x) => x.label).join('، ')}. همه را ثبت کنم؟`;
+  const speech = `${numToWords(items.length)} تا تراکنش فهمیدم، جمعش ${amountWords(Math.round(totalRial / 10) * 10)}. همه رو ثبت کنم؟`;
+  return { items, text, speech };
+}
+
+/** Records all confirmed batch drafts in order. Mutates `d` (FinanceProvider.update). */
+export function commitBatchVoice(d: FinanceData, items: Draft[]): Txn[] {
+  const out: Txn[] = [];
+  for (const dr of items) {
+    const t = saveVoiceDraft(d, dr);
+    if (t) out.push(t);
+  }
+  return out;
 }
 
 /** For the screen: the draft as label/value rows. */
@@ -915,6 +1184,7 @@ export function draftRows(d: FinanceData, today: Iso, n: Draft): { key: Ask; lab
     n.kind === 'transfer'
       ? { key: 'toAccount', label: 'به حساب', value: n.toAccountId ? accName(d, n.toAccountId) : null }
       : { key: 'category', label: 'دسته', value: n.categoryId ? catName(d, n.categoryId) : null },
+    ...(n.loanId ? [{ key: 'loan' as Ask, label: 'وام', value: d.loans.find((l) => l.id === n.loanId)?.name ?? null }] : []),
     { key: 'date', label: 'تاریخ', value: dateWords(n.date, today) },
     ...(n.note ? [{ key: 'open' as Ask, label: 'بابت', value: n.note }] : []),
   ];

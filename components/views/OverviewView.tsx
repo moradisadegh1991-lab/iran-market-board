@@ -8,6 +8,8 @@ import type { MarketAnalysis, Snapshot } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
 import RollingNumber from '../RollingNumber';
 import Sparkline from '../Sparkline';
+import TradingHubNav from './TradingHubNav';
+import BrokerDeskView from './BrokerDeskView';
 import { Pct } from '../ui';
 
 const UNIT: Record<string, string> = { toman: 'تومان', usd: 'دلار', point: 'واحد' };
@@ -325,6 +327,10 @@ export default function OverviewView() {
     <WithSnapshot>
       {(snap) => (
         <>
+          <div className="wrap">
+            <TradingHubNav />
+          </div>
+          <BrokerDeskView />
           <Board snap={snap} />
           <p className="wrap"><Link href="/growth">دیده‌بان روزانهٔ شروع رشد سهام و رمزارز ←</Link></p>
           <Digest snap={snap} />

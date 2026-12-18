@@ -7,6 +7,7 @@ import type { GrowthRow } from '@/lib/engine/growth-watch';
 import { isoToJalaliLabel } from '@/lib/jalali';
 import { formatLevel, LEVEL_LABELS } from '@/lib/growth-levels';
 import { fmtInt, fmtPrice } from '@/lib/num';
+import TradingHubNav from './views/TradingHubNav';
 
 function MarketGroup({ title, rows }: { title: string; rows: GrowthRow[] }) {
   const available = rows.filter(r => r.status !== 'unavailable').length;
@@ -53,6 +54,7 @@ export default function DailyGrowth() {
     return () => { ctrl.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [retry]);
   return <div className="wrap">
+    <TradingHubNav />
     <h1>دیده‌بان شروع رشد</h1>
     <p>نمادهایی که در آخرین جلسهٔ کامل از وضعیت خنثی یا نزولی به صعودی رسیده‌اند. افق بررسی پنج جلسهٔ معاملاتی است.</p>
     {error && <p role="alert">دریافت گزارش تازه ممکن نشد. <button className="linkish" onClick={() => setRetry(i => i + 1)}>تلاش دوباره</button></p>}

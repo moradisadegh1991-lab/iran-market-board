@@ -6,9 +6,10 @@ import { answerQuestion, BIZ_HELP_TEXT, HELP_TEXT, parseQuestion, type Reply } f
 import { bizAnswer, bizBegin, bizStart } from '@/lib/biz/voice';
 import { lendStart } from '@/lib/finance/voice-lend';
 import { flowAnswer, flowChoose, flowCommit, flowEdit, flowRows, flowSavedText, flowUndo, type Flow, type FlowSaved } from './flows';
-import { deleteTxn } from '@/lib/finance/actions';
-import type { Txn } from '@/lib/finance/model';
-import { answer, choose, commitVoice, draftRows, edit, startVoice, type Ask, type VoiceState } from '@/lib/finance/voice';
+import { deleteTxn, settleDue } from '@/lib/finance/actions';
+import { commitStaged, defaultChoice } from '@/lib/finance/importers';
+import { newId, type Txn } from '@/lib/finance/model';
+import { answer, choose, commitBatchVoice, commitVoice, draftRows, edit, parseBatchVoice, startVoice, type Ask, type BatchItem, type VoiceState } from '@/lib/finance/voice';
 import { setVoicePref, SPEEDS, VOICE_INFO, VOICE_SPEAK_KEY, VoiceError, voiceIO, voicePref, wakeIO, type AppCrash, type VoiceErr, type VoiceIO, type WakeSensitivity, type WakeState } from '@/lib/voice-io';
 import { useFinance } from '../finance/FinanceProvider';
 import { addItem } from '@/lib/finance/shopping';
@@ -55,17 +56,32 @@ const BOOK_HI = 'نوبت بگویید («برای سارا فردا ساعت پ
  * (rule 81). Hearing and speaking: lib/voice-io.ts. `mode="txn"` starts by asking for a transaction, `"sale"` for a
  * sale and `"book"` for a booking.
  */
+const SMART_KEY = 'imb_voice_smart';
+const ACTION_BTN: Record<string, string> = {
+  alert: 'بله، هشدار را بگذار',
+  shopAdd: 'بله، به لیست خرید اضافه کن',
+  setBudget: 'بله، بودجه را تنظیم کن',
+  addAsset: 'بله، به سرمایه‌ها اضافه کن',
+  addGoal: 'بله، هدف را بساز',
+  settleDue: 'بله، پرداخت‌شده ثبت کن',
+  approveInbox: 'بله، ردیف‌ها را ثبت کن',
+  undoLast: 'بله، حذف کن',
+};
+
 export default function Assistant({
   onClose,
   mode = 'any',
   listen = 0,
   byName = false,
+  initialText,
 }: {
   onClose: () => void;
   mode?: 'any' | 'txn' | 'sale' | 'book';
   listen?: number;
   /** opened because the «مالی من» listener heard its name: nothing said after it → it was a false wake, go away */
   byName?: boolean;
+  /** optional utterance to run automatically once the book is ready (e.g. from 1-tap frequent chip) */
+  initialText?: string;
 }) {
   const { data, today, update, items } = useFinance();
   const { alerts, setAlerts } = useNotify();
@@ -93,8 +109,14 @@ export default function Assistant({
   const [typed, setTyped] = useState('');
   const [speakOn, setSpeakOn] = useState(true);
   const speakRef = useRef(true);
+  const [smartMode, setSmartMode] = useState(true);
+  const smartRef = useRef(true);
+  const [batch, setBatch] = useState<BatchItem[] | null>(null);
+  const batchRef = useRef<BatchItem[] | null>(null);
+  const [batchSaved, setBatchSaved] = useState<Txn[] | null>(null);
   const [saved, setSaved] = useState<Txn | null>(null);
   const [undone, setUndone] = useState(false);
+  const initialSent = useRef(false);
   const alive = useRef(true);
   // after the first tap on the mic, it listens again by itself while a transaction still needs answers
   const handsFree = useRef(false);
@@ -138,6 +160,9 @@ export default function Assistant({
       const on = localStorage.getItem(VOICE_SPEAK_KEY) !== '0';
       setSpeakOn(on);
       speakRef.current = on;
+      const sm = localStorage.getItem(SMART_KEY) !== '0';
+      setSmartMode(sm);
+      smartRef.current = sm;
     } catch {
       // default on
     }
@@ -167,7 +192,7 @@ export default function Assistant({
     if (!data || started.current) return;
     started.current = true;
     if (mode === 'txn') {
-      const s = startVoice(data, today);
+      const s = startVoice(data, today, { smart: smartRef.current });
       txnRef.current = s.done ? null : s;
       setTxn(txnRef.current);
       push({ who: 'bot', text: s.say });
@@ -181,6 +206,14 @@ export default function Assistant({
       push({ who: 'bot', text: s.say });
     } else push({ who: 'bot', text: assisted.current ? ASSIST_HI : data.biz ? GREETING_BIZ : GREETING });
   }, [data, today, mode, push]);
+
+  useEffect(() => {
+    if (!data || !initialText || initialSent.current) return;
+    initialSent.current = true;
+    const t = initialText.trim();
+    if (t) heard([t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, initialText]);
 
   // say the opening line when the voice is ready
   useEffect(() => {
@@ -233,7 +266,7 @@ export default function Assistant({
     setFlow(f);
   }
   /** a dialog (transaction, sale, booking) still waiting for an answer */
-  const waiting = () => (txnRef.current && !txnRef.current.done) || (flowRef.current && !flowRef.current.st.done);
+  const waiting = () => (txnRef.current && !txnRef.current.done) || (flowRef.current && !flowRef.current.st.done) || !!(batchRef.current && batchRef.current.length);
 
   /** After the bot spoke: keep listening while a transaction still needs an answer. */
   async function speakThenMaybeListen(text: string) {
@@ -337,9 +370,95 @@ export default function Assistant({
       void say('اضافه‌شون کردم.');
       return;
     }
+    if (a.type === 'setBudget') {
+      update((dd) => {
+        const curB = dd.budgets.find((b) => b.categoryId === a.categoryId);
+        if (curB) curB.monthlyRial = a.monthlyRial;
+        else dd.budgets.push({ categoryId: a.categoryId, monthlyRial: a.monthlyRial });
+      });
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `ثبت شد: ${a.label}.`, link: { href: '/budget', label: 'بودجه' } });
+      void say('بودجه تنظیم شد.');
+      return;
+    }
+    if (a.type === 'addAsset') {
+      update((dd) => {
+        dd.assets.push({ id: newId('as'), name: a.name, kind: 'market', key: a.key, qty: a.qty, costRial: a.costRial, boughtOn: today });
+      });
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `به سرمایه‌ها اضافه شد: ${a.label}.`, link: { href: '/assets', label: 'سرمایه‌ها' } });
+      void say('به سرمایه‌هات اضافه کردم.');
+      return;
+    }
+    if (a.type === 'addGoal') {
+      update((dd) => {
+        dd.goals.push({ id: newId('g'), name: a.name, targetRial: a.targetRial, targetDate: a.targetDate, savedRial: 0, inflationAdjust: true });
+      });
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `هدف اضافه شد: ${a.label}.`, link: { href: '/goals', label: 'اهداف' } });
+      void say('هدف جدید ساخته شد.');
+      return;
+    }
+    if (a.type === 'settleDue') {
+      let err: string | null = null;
+      update((dd) => {
+        err = settleDue(dd, a.due, a.accountId, today);
+      });
+      const txt = err ? `ثبت نشد: ${err}` : `پرداخت‌شده ثبت شد: ${a.label}.`;
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: txt, link: { href: '/debts', label: 'وام، چک و قبض' } });
+      void say(err ? 'انجام نشد.' : 'پرداخت‌شده ثبتش کردم.');
+      return;
+    }
+    if (a.type === 'approveInbox') {
+      let booked = 0;
+      update((dd) => {
+        const defAcc = dd.accounts.find((x) => !x.archived && !x.bizId && x.kind === 'bank')?.id ?? dd.accounts.find((x) => !x.archived && x.kind !== 'person')?.id ?? '';
+        for (const id of a.ids) {
+          const row = dd.inbox.find((r) => r.id === id);
+          if (!row) continue;
+          const ch = defaultChoice(row);
+          if (ch !== 'expense' && ch !== 'income') continue;
+          const err = commitStaged(dd, id, { choice: ch, accountId: row.accountId || defAcc, categoryId: row.categoryId ?? null });
+          if (!err) booked++;
+        }
+      });
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `${booked.toLocaleString('fa-IR')} ردیف از صف پیامک در دفتر ثبت شد.`, link: { href: '/import', label: 'ورود از بانک و پیامک' } });
+      void say('ردیف‌های آماده رو ثبت کردم.');
+      return;
+    }
+    if (a.type === 'undoLast') {
+      update((dd) => deleteTxn(dd, a.txnId));
+      push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: `حذف شد: ${a.label}.`, link: { href: '/transactions', label: 'تراکنش‌ها' } });
+      void say('آخرین تراکنش حذف شد.');
+      return;
+    }
     push(...(said ? [{ who: 'me' as const, text: said }] : []));
     onClose();
     router.push(a.href);
+  }
+
+  function setBatchState(b: BatchItem[] | null) {
+    batchRef.current = b;
+    setBatch(b);
+  }
+  function commitBatch(said?: string | null) {
+    const itemsNow = batchRef.current;
+    if (!itemsNow?.length) return;
+    let savedList: Txn[] = [];
+    update((dd) => {
+      savedList = commitBatchVoice(dd, itemsNow.map((x) => x.draft));
+    });
+    setBatchState(null);
+    setBatchSaved(savedList);
+    setSaved(null);
+    setFlowSaved(null);
+    setUndone(false);
+    setTxnState(null);
+    const msg = `${savedList.length.toLocaleString('fa-IR')} تراکنش با هم ثبت شدند.`;
+    push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: msg });
+    void say('همه رو ثبت کردم.');
+  }
+  function cancelBatch(said?: string | null) {
+    setBatchState(null);
+    push(...(said ? [{ who: 'me' as const, text: said }] : []), { who: 'bot', text: 'باشه، ثبت دسته لغو شد.' });
+    void say('باشه.');
   }
 
   /** One thing the user said or typed (the recogniser's guesses, best first). */
@@ -355,6 +474,13 @@ export default function Assistant({
       if (/^(نه|نخیر|خیر|نمیخوام|نمی خوام|ولش|بیخیال)( |$)/.test(c0)) return act(false, c0);
       pendingRef.current = null;
       setPending(null);
+    }
+    // a multi-transaction batch waiting for «بله»
+    if (batchRef.current?.length) {
+      const c0 = alts[0].trim();
+      if (/^(بله|بلی|آره|اره|باشه|اوکی|ok|yes|حتما|ثبت کن|همه رو ثبت کن|بزن)( |$)/i.test(c0)) return commitBatch(c0);
+      if (/^(نه|نخیر|خیر|لغو|کنسل|بیخیال|بی خیال)( |$)/.test(c0)) return cancelBatch(c0);
+      setBatchState(null);
     }
     const bcur = flowRef.current && !flowRef.current.st.done ? flowRef.current : null;
     if (bcur) {
@@ -414,7 +540,21 @@ export default function Assistant({
       if (!s1.misses) return flowStep({ kind: 'biz', st: s1 }, alts[0]);
     }
 
-    const base = cur ?? startVoice(d, today);
+    // multi-transaction batch («سی هزار نون خریدم و پنجاه هزار اسنپ»)
+    if (!cur || cur.asking === 'open') {
+      for (const a of alts) {
+        const b = parseBatchVoice(d, today, a, { smart: smartRef.current });
+        if (b) {
+          if (cur) setTxnState(null);
+          setBatchState(b.items);
+          push({ who: 'me', text: a }, { who: 'bot', text: b.text });
+          void speakThenMaybeListen(b.speech);
+          return;
+        }
+      }
+    }
+
+    const base = cur ?? startVoice(d, today, { smart: smartRef.current });
     const next = answer(d, today, base, alts);
     const said = next.turns[next.turns.length - 2]?.who === 'me' ? next.turns[next.turns.length - 2].text : alts[0];
     if (next.misses > base.misses) {
@@ -440,6 +580,7 @@ export default function Assistant({
         t = commitVoice(dd, next);
       });
       setSaved(t);
+      setBatchSaved(null);
       setFlowSaved(null);
       setUndone(false);
     }
@@ -546,6 +687,15 @@ export default function Assistant({
   }
 
   function undo() {
+    if (batchSaved?.length) {
+      const ids = batchSaved.map((t) => t.id);
+      update((d) => {
+        for (const id of ids) deleteTxn(d, id);
+      });
+      setUndone(true);
+      push({ who: 'bot', text: `برگردانده شد؛ هر ${ids.length.toLocaleString('fa-IR')} تراکنش از دفتر حذف شدند.` });
+      return;
+    }
     if (flowSaved) {
       const u = flowSaved;
       let msg = '';
@@ -560,6 +710,32 @@ export default function Assistant({
     update((d) => deleteTxn(d, saved.id));
     setUndone(true);
     push({ who: 'bot', text: 'برگردانده شد؛ آن تراکنش از دفتر حذف شد.' });
+  }
+
+  function nextQuickTxn() {
+    if (!data) return;
+    quiet();
+    setSaved(null);
+    setBatchSaved(null);
+    setFlowSaved(null);
+    setUndone(false);
+    setBatchState(null);
+    const s = startVoice(data, today, { smart: smartRef.current });
+    setTxnState(s.done ? null : s);
+    push({ who: 'bot', text: s.say });
+    handsFree.current = true;
+    void speakThenMaybeListen(s.say);
+  }
+
+  function toggleSmart() {
+    const on = !smartMode;
+    setSmartMode(on);
+    smartRef.current = on;
+    try {
+      localStorage.setItem(SMART_KEY, on ? '1' : '0');
+    } catch {
+      // session only
+    }
   }
 
   function toggleSpeak() {
@@ -583,14 +759,26 @@ export default function Assistant({
     <div className="voice-wrap" role="presentation" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={dialogRef} className="voice-sheet" role="dialog" aria-modal="true" aria-label="دستیار صوتی" data-testid="voice">
         <div className="sheet-head">
-          <div className="assistant-brand"><span className="assistant-mark"><AudioLines size={24} aria-hidden="true" /></span><div><b>دستیار مالی من</b><small>بپرسید، برنامه بریزید، ثبت کنید</small></div></div>
-          <button className="sheet-close" aria-label="بستن" onClick={onClose}>
-            ✕
-          </button>
+          <div className="assistant-brand"><span className="assistant-mark"><AudioLines size={24} aria-hidden="true" /></span><div><b>دستیار مالی من</b><small>حفظ ارزش، رشد، مدیریت هزینه و ثبت ۱۰ ثانیه‌ای</small></div></div>
+          <div className="voice-head-tools">
+            <label className="voice-smart-bar" title="حساب پیش‌فرض را هوشمندانه پر می‌کند و چند تراکنش را با هم می‌فهمد">
+              <input type="checkbox" checked={smartMode} onChange={toggleSmart} />
+              <span>ثبت هوشمند</span>
+            </label>
+            <button className="sheet-close" aria-label="بستن" onClick={onClose}>
+              ✕
+            </button>
+          </div>
         </div>
 
-        {!dlg && !pending && log.length <= 1 ? <div className="assistant-suggestions" aria-label="پیشنهادهای گفتگو">
-          {['پولم تا کی می‌رسه؟', 'این ماه چقدر خرج کردم؟', 'قسط بعدیم کیه؟', 'راهنما'].map((q) => <button key={q} type="button" onClick={() => { quiet(); heard([q]); }}><Sparkles size={14} aria-hidden="true" />{q}</button>)}
+        {!dlg && !pending && !batch?.length && log.length <= 1 ? <div className="assistant-suggestions" aria-label="پیشنهادهای گفتگو">
+          {[
+            'خلاصه مالی من چطوره؟',
+            'سپر تورمی و نقد راکد من',
+            'پول مازادم رو چیکار کنم؟',
+            'کجا بیشتر خرج کردم؟',
+            ...(data.inbox.length ? ['پیامک‌های منتظر'] : []),
+          ].map((q) => <button key={q} type="button" onClick={() => { quiet(); heard([q]); }}><Sparkles size={14} aria-hidden="true" />{q}</button>)}
         </div> : null}
         <ol className="voice-log" ref={logRef} role="log" aria-label="گفتگو با دستیار" aria-live="polite">
           {log.map((t) => (
@@ -612,11 +800,45 @@ export default function Assistant({
           <dl className="voice-draft" data-testid="voice-draft">
             {rows.map((r) => (
               <button key={r.label} type="button" onClick={() => fix(r.key)} disabled={r.key === 'open'} aria-label={`${r.label}: ${r.value ?? 'هنوز معلوم نیست'} — تغییر`}>
-                <dt>{r.label}</dt>
+                <dt>
+                  {r.label}
+                  {r.key === 'account' && txn?.autoAccount ? <span className="voice-auto-tag"> (هوشمند)</span> : null}
+                </dt>
                 <dd className={r.value ? '' : 'muted'}>{r.value ?? '؟'}</dd>
               </button>
             ))}
           </dl>
+        ) : null}
+
+        {batch?.length ? (
+          <div className="voice-batch" data-testid="voice-batch">
+            <ul className="voice-batch-list">
+              {batch.map((it, i) => (
+                <li key={i}>
+                  <span>{it.label}</span>
+                  <button
+                    type="button"
+                    className="fin-mini ghost"
+                    onClick={() => {
+                      const nextB = batch.filter((_, idx) => idx !== i);
+                      setBatchState(nextB.length ? nextB : null);
+                    }}
+                    aria-label="حذف از دسته"
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="voice-opts" role="group" aria-label="تأیید دسته تراکنش‌ها">
+              <button type="button" className="btn" onClick={() => (quiet(), commitBatch(null))}>
+                بله، ثبت همه ({batch.length.toLocaleString('fa-IR')})
+              </button>
+              <button type="button" className="voice-opt" onClick={() => (quiet(), cancelBatch(null))}>
+                لغو
+              </button>
+            </div>
+          </div>
         ) : null}
 
         {problem ? (
@@ -625,19 +847,24 @@ export default function Assistant({
           </p>
         ) : null}
 
-        {(saved || flowSaved) && !undone && !dlg ? (
+        {(saved || flowSaved || batchSaved?.length) && !undone && !dlg && !batch?.length ? (
           <div className="voice-done" data-testid="voice-saved">
             <p role="status">ثبت شد ✓</p>
-            <button className="btn ghost" onClick={undo}>
-              برگرداندن
-            </button>
+            <div className="voice-done-actions">
+              <button type="button" className="btn ghost" onClick={undo}>
+                برگرداندن
+              </button>
+              <button type="button" className="btn" onClick={nextQuickTxn}>
+                🎙 تراکنش بعدی
+              </button>
+            </div>
           </div>
         ) : null}
 
-        {pending && !dlg ? (
+        {pending && !dlg && !batch?.length ? (
           <div className="voice-opts" role="group" aria-label="گزینه‌ها">
             <button type="button" className="btn" onClick={() => (quiet(), act(true, null))}>
-              {pending.type === 'alert' ? 'بله، هشدار را بگذار' : pending.type === 'shopAdd' ? 'بله، به لیست خرید اضافه کن' : `بله، «${pending.label}» را باز کن`}
+              {ACTION_BTN[pending.type] ?? `بله، «${pending.label}» را باز کن`}
             </button>
             <button type="button" className="voice-opt" onClick={() => (quiet(), act(false, null))}>
               نه
@@ -761,6 +988,13 @@ export function VoicePicker({ io, onSample }: { io: VoiceIO; onSample: (text: st
             {x.label}
           </button>
         ))}
+        <button
+          type="button"
+          className="fin-mini"
+          onClick={() => onSample('موجودی حسابت دو میلیون و پانصد هزار تومان و قیمت دلار صد و دو هزار و چهارصد و پنجاه تومان است.')}
+        >
+          تست خواندن مبلغ
+        </button>
       </div>
     </div>
   );

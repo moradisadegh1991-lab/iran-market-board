@@ -5,6 +5,7 @@ import { fmtInt, fmtNum, isNum } from '@/lib/num';
 import { isoToJalaliLabel } from '@/lib/jalali';
 import type { StockOpportunity, StockRow } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
+import TradingHubNav from './TradingHubNav';
 import { Chips, Empty, FilterBar, PageHead, Pct, Search, Select, Toggle } from '../ui';
 
 type Sort = 'score' | 'r20' | 'r60' | 'today' | 'risk' | 'pe';
@@ -90,6 +91,7 @@ export default function StocksView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="بورس و فرابورس: مستعد رشد در یک ماه">قدرت نسبی به شاخص، جهش ارزش معاملات، نزدیکی به سقف ۶۰ روزه، روند میانگین‌ها و ورود پول حقیقی. نمادهای زیان‌ده، اشباع خرید و صف خرید امتیاز منفی می‌گیرند.</PageHead>
       <WithSnapshot>
         {(snap) => {

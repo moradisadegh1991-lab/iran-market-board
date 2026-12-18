@@ -126,8 +126,9 @@ function flowPeriod(text: string, today: Iso): { from: Iso; to: Iso; period: str
 export function parseQuestion(d: FinanceData, raw: string, today: Iso): Question | null {
   const c = clean(raw);
   const asked = /[?؟]/.test(raw) || ASKING.test(c);
-  if (amountIn(tokens(c), true) && kindIn(c)) return null;
-  if (HELP.test(c)) return { type: 'help' };
+  const explicitCmd = /(به دارایی|به سرمایه|دارایی اضافه|سرمایه اضافه|بودجه .*(بکن|بذار|بزار|تنظیم)|هدف .*(بذار|بزار|بساز|اضافه)|مشاور بپرس)/.test(c);
+  if (!explicitCmd && amountIn(tokens(c), true) && kindIn(c)) return null;
+  if (!/^(?:از\s+)?(?:مشاور|کلود)\s+بپرس[:،\s]+/.test(raw.trim()) && HELP.test(c)) return { type: 'help' };
   // loans, budget, due dates, goals, assets against the dollar and inflation, a price alert, opening a page (ask-more.ts)
   const more = parseMore(d, raw, today);
   if (more) return { type: 'more', q: more };
@@ -218,7 +219,7 @@ export const spokenAmount = (v: number) => numToWords(Math.abs(v) >= 1e6 ? Math.
 const pctFa = (p: number) => `${fa(Math.abs(p), 1)}٪`;
 
 export const HELP_TEXT =
-  'می‌توانید تراکنش ثبت کنید («پنجاه هزار تومن نون خریدم از کیف پول»)، قرض بدهید یا بگیرید («پنج میلیون به علی قرض دادم»، «رضا قرضشو پس داد») یا بپرسید: «قیمت دلار چنده؟»، «نمودار سه ماه گذشته طلای ۱۸ عیار»، «این ماه چقدر خرج کردم؟»، «از بودجه خوراک چقدر مونده؟»، «قسط بعدیم کیه؟»، «کی بهم بدهکاره؟»، «هدف خونه چقدر پیش رفته؟»، «دارایی‌هام از تورم جلو زدن؟»، «موجودی حساب ملت»، «دارایی خالصم چقدره؟». کارهایی مثل «هر وقت دلار به سیصد هزار رسید خبرم کن» یا «بودجه رو باز کن» را هم با «بله» انجام می‌دهم.';
+  'می‌توانید تراکنش ثبت کنید («پنجاه هزار تومن نون خریدم»، حتی چندتا با هم: «سی هزار نون و پنجاه هزار اسنپ»)، قرض بدهید یا بگیرید («پنج میلیون به علی قرض دادم»)، یا بپرسید: «خلاصه مالی من چطوره؟»، «سپر تورمی و نقد راکد من»، «پول مازادم رو چیکار کنم؟»، «کجا بیشتر خرج کردم؟»، «قیمت دلار چنده؟»، «این ماه چقدر خرج کردم؟». دستورهایی مثل «بودجه خوراک رو بکن ۱۵ میلیون»، «۱۰ گرم طلا به دارایی‌هام اضافه کن»، «قسط بعدی رو پرداخت شده بزن»، «پیامک‌های منتظر» یا «بودجه رو باز کن» هم با «بله» انجام می‌شوند.';
 
 export const BIZ_HELP_TEXT =
   ' برای کسب‌وکار: «دو تا لاته و یه کیک فروختم، نقد»، «برای سارا فردا ساعت پنج عصر اصلاح مو نوبت بذار»، «نوبت ساعت پنج انجام شد، کارت»، «نوبت‌های فردا»، «نوبت بعدی کیه؟»، «پنجشنبه ساعت چند خالیه؟»، «فروش امروز چقدر بود؟».';

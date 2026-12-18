@@ -22,6 +22,7 @@ import {
 import { readStatement, ReadError } from '@/lib/finance/readers';
 import { smsParser } from '@/lib/finance/sms';
 import { LEND_LABEL, people, type LendKind } from '@/lib/finance/lending';
+import { isInstallmentLike, matchLoansForPayment, openBorrowedLoans } from '@/lib/finance/loan-match';
 import { balanceSmsAccount, learnFromCommit, queueSmsResult, reportBalance, sourceKeys, sourceLabel, stagedAt, unlinkedSources } from '@/lib/finance/sources';
 import { inRange, RANGE_LABEL, rangeBounds, readWindow, type RangeKind, type TimeRange } from '@/lib/finance/sms-filter';
 import { partiesNote, suggestParties, type PartySuggestion } from '@/lib/finance/sms-parties';
@@ -413,6 +414,7 @@ interface Draft {
   otherAccountId?: string;
   date?: string;
   amount?: string;
+  loanId?: string;
 }
 
 
@@ -488,11 +490,16 @@ function Queue({ d }: { d: FinanceData }) {
     [d],
   );
 
+  const openLoans = useMemo(() => openBorrowedLoans(d, today), [d, today]);
+
   const resolve = (s: Staged, suggested: string | null) => {
     const dr = drafts[s.id] ?? {};
     const choice = dr.choice ?? defaultChoice(s);
     const kind = choice === 'expense' || choice === 'income' ? choice : null;
     const cat = dr.categoryId !== undefined ? dr.categoryId : suggested && kind && d.categories.find((c) => c.id === suggested)?.kind === kind ? suggested : '';
+    const isInst = choice === 'expense' && openLoans.length > 0 && isInstallmentLike({ categoryId: cat || null, description: s.description, raw: s.raw });
+    const matches = isInst ? matchLoansForPayment(d, today, { amountRial: s.amountRial, text: `${s.description} ${s.raw}` }) : [];
+    const autoLoan = matches[0] && matches[0].score >= 70 ? matches[0].loan.id : '';
     return {
       choice,
       categoryId: cat,
@@ -503,12 +510,15 @@ function Queue({ d }: { d: FinanceData }) {
       amountRial: dr.amount !== undefined ? tomanToRial(parseAmount(dr.amount)) : null,
       lendKind: dr.lendKind ?? (choice === 'lend-out' || choice === 'lend-in' ? LEND_KINDS_OF[choice][0] : undefined),
       person: dr.person ?? '',
+      isInst,
+      matches,
+      loanId: dr.loanId !== undefined ? dr.loanId : autoLoan,
     };
   };
   const ready = (r: (typeof rows)[number]) => {
     const v = resolve(r.s, r.suggested);
-    // bulk confirmation never picks a date or an amount for the user
-    return !r.dup && !!v.choice && !v.choice.startsWith('transfer') && !v.choice.startsWith('lend') && !!v.accountId && !!(r.s.date || drafts[r.s.id]?.date) && !r.s.uncertainAmount;
+    // bulk confirmation never picks a date, amount, or loan installment for the user
+    return !r.dup && !!v.choice && !v.choice.startsWith('transfer') && !v.choice.startsWith('lend') && (!v.isInst || !!v.loanId) && !!v.accountId && !!(r.s.date || drafts[r.s.id]?.date) && !r.s.uncertainAmount;
   };
 
   const bounds = rangeBounds(range, today);
@@ -536,6 +546,10 @@ function Queue({ d }: { d: FinanceData }) {
           errs[id] = 'نوع تراکنش را انتخاب کنید.';
           continue;
         }
+        if (v.isInst && !v.loanId) {
+          errs[id] = 'مشخص کنید این قسط مربوط به کدام وام است (یا هزینه عادی را انتخاب کنید).';
+          continue;
+        }
         const p = partiesFor(d, r.s, v.choice);
         const e = commitStaged(dr, id, {
           choice: v.choice,
@@ -548,6 +562,7 @@ function Queue({ d }: { d: FinanceData }) {
           partyKey: p?.memoryKey ?? null,
           lendKind: v.lendKind ?? null,
           person: v.person || null,
+          loanId: v.isInst && v.loanId && v.loanId !== 'none' ? v.loanId : null,
         });
         if (e) errs[id] = e;
         else {
@@ -686,6 +701,19 @@ function Queue({ d }: { d: FinanceData }) {
                             {c.emoji} {c.name}
                           </option>
                         ))}
+                    </select>
+                  </Field>
+                ) : null}
+                {v.isInst ? (
+                  <Field label="قسط کدام وام؟">
+                    <select className="fin-input" aria-label="قسط کدام وام" value={v.loanId} onChange={(e) => setDraft(s.id, { loanId: e.target.value })}>
+                      <option value="">— انتخاب کنید —</option>
+                      {v.matches.map((m) => (
+                        <option key={m.loan.id} value={m.loan.id}>
+                          {m.loan.name} · قسط {(m.nextDue.n ?? 1).toLocaleString('fa-IR')}
+                        </option>
+                      ))}
+                      <option value="none">هزینه عادی (بدون اتصال به وام)</option>
                     </select>
                   </Field>
                 ) : null}

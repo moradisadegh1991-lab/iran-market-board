@@ -4,6 +4,7 @@ import Sparkline from '../Sparkline';
 import { fmtCompactUsd, fmtInt, fmtPrice } from '@/lib/num';
 import type { CryptoRow } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
+import TradingHubNav from './TradingHubNav';
 import { Chips, Empty, FilterBar, PageHead, Pct, Search, Select, Toggle } from '../ui';
 
 type Sort = 'score' | 'm7' | 'm30' | 'risk' | 'mcap';
@@ -31,6 +32,7 @@ export default function CryptoView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="کریپتو: مستعد رشد در هفته آینده">رتبه‌بندی بر پایه روند و مومنتوم ۷ و ۳۰ روزه، گردش معاملات و نزدیکی به سقف هفته. این فهرست پیش‌بینی قیمت نیست؛ به‌ویژه برای میم‌کوین‌ها قدرت پیش‌بینی ضعیف است.</PageHead>
       <WithSnapshot>
         {(snap) => {

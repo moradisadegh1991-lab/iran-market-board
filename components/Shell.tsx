@@ -11,6 +11,7 @@ import Assistant from './assistant/Assistant';
 import { onAssist } from '@/lib/voice-io';
 import { Bell, LayoutGrid, Mic, RefreshCw } from 'lucide-react';
 import { PageIcon } from './icons';
+import { useFinance } from './finance/FinanceProvider';
 
 /**
  * One app: on a phone a compact header, a bottom bar for the four places used every day and a
@@ -49,8 +50,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { snap, busy, error, refresh } = useSnapshot();
   const { unread } = useNotify();
+  const { data: financeData, today } = useFinance();
   const [more, setMore] = useState(false);
   const [ask, setAsk] = useState(false);
+  const nudgeDot = !!financeData && (financeData.inbox.length > 0 || !financeData.txns.some((t) => t.date === today));
   // the phone asked for the assistant (assist gesture, tile, shortcut — rule 74): open it and listen
   const [assistN, setAssistN] = useState(0);
   // …by its name, «مالی من» (rule 75): if nothing is said after, it goes away again
@@ -165,6 +168,22 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             <Tiles path={path} onPick={() => setMore(false)} />
           </div>
         </div>
+      ) : null}
+      {!ask ? (
+        <button
+          type="button"
+          className="voice-fab"
+          onClick={() => {
+            setAsk(true);
+            setByName(false);
+            setAssistN((n) => n + 1);
+          }}
+          aria-label="ثبت سریع با صدا و دستیار هوشمند"
+          title="ثبت سریع با صدا"
+        >
+          <Mic size={24} aria-hidden="true" />
+          {nudgeDot ? <span className="voice-fab-dot" aria-hidden="true" /> : null}
+        </button>
       ) : null}
       {ask ? (
         <Assistant

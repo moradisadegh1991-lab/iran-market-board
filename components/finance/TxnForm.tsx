@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { bookLendWithSms } from '@/lib/finance/lend-sms';
 import { addDays } from '@/lib/finance/calc';
 import { isPerson, LEND_LABEL, lendSmsCandidates, people, type LendKind } from '@/lib/finance/lending';
+import { isInstallmentLike, matchLoansForPayment, openBorrowedLoans, settleLoanFromTxn } from '@/lib/finance/loan-match';
 import { newId, tomanToRial, type FinanceData, type TxnKind } from '@/lib/finance/model';
 import { Chips } from '../ui';
 import { useFinance } from './FinanceProvider';
@@ -34,6 +35,7 @@ export default function TxnForm({ data, onDone, compact }: { data: FinanceData; 
   const [toAccountId, setToAccountId] = useState(accounts[1]?.id ?? '');
   const cats = data.categories.filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'));
   const [categoryId, setCategoryId] = useState('');
+  const [loanId, setLoanId] = useState('');
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -41,6 +43,11 @@ export default function TxnForm({ data, onDone, compact }: { data: FinanceData; 
   const [voice, setVoice] = useState(false);
 
   const catValue = cats.some((c) => c.id === categoryId) ? categoryId : cats[0]?.id ?? '';
+  const openLoans = kind === 'expense' ? openBorrowedLoans(data, today) : [];
+  const askLoan = kind === 'expense' && openLoans.length > 0 && isInstallmentLike({ categoryId: catValue, note });
+  const rankedLoans = askLoan
+    ? matchLoansForPayment(data, today, { amountRial: tomanToRial(parseAmount(amount) || 0), text: note })
+    : [];
 
   function save() {
     const t = parseAmount(amount);
@@ -65,6 +72,25 @@ export default function TxnForm({ data, onDone, compact }: { data: FinanceData; 
       setErr(null);
       setSaved(`ثبت شد: ${LEND_LABEL[lendKind]} (${person.trim()}) ${amount}${withSms ? ' — با همان پیامک بانک، یک بار' : ''}${withDue ? `؛ ${data.settings.reminderDays.toLocaleString('fa-IR')} روز قبل از موعد یادآوری می‌شود` : ''}`);
       setHasDue(false);
+      setAmount('');
+      setNote('');
+      onDone?.();
+      return;
+    }
+    if (kind === 'expense' && askLoan && !loanId) {
+      return setErr('مشخص کنید این پرداخت قسط کدام وام است (یا گزینه هزینه عادی را انتخاب کنید).');
+    }
+    if (kind === 'expense' && askLoan && loanId && loanId !== 'none') {
+      const out: { res: ReturnType<typeof settleLoanFromTxn> | null } = { res: null };
+      update((d) => {
+        out.res = settleLoanFromTxn(d, { loanId, accountId, date, amountRial: tomanToRial(t) });
+      });
+      const res = out.res;
+      if (typeof res === 'string') return setErr(res);
+      if (!res) return;
+      setErr(null);
+      setSaved(`ثبت شد: ${res.due.label} (${amount} تومان) — قسط و هزینه با هم یک‌بار ثبت شدند.`);
+      setLoanId('');
       setAmount('');
       setNote('');
       onDone?.();
@@ -145,6 +171,30 @@ export default function TxnForm({ data, onDone, compact }: { data: FinanceData; 
             <p className="fin-span fin-hint" data-testid="loanback-hint">
               اگر آن قرض را با «قرض» ثبت کرده‌اید، این‌جا نوع «قرض › قرضش را پس داد» را بزنید تا هم طلبتان کم شود و هم دوبار درآمد حساب نشود.
             </p>
+          ) : null}
+          {askLoan ? (
+            <div className="fin-span loan-match-box" data-testid="txn-loan-ask">
+              <SelectBox
+                label="قسط کدام وام است؟"
+                value={loanId}
+                onChange={(v) => {
+                  setLoanId(v);
+                  const picked = rankedLoans.find((m) => m.loan.id === v);
+                  if (picked && !amount.trim()) {
+                    setAmount(String(Math.round(picked.state.installmentRial / 10)));
+                  }
+                }}
+                options={[
+                  { key: '', label: '— انتخاب کنید —' },
+                  ...rankedLoans.map((m) => ({
+                    key: m.loan.id,
+                    label: `${m.loan.name} · قسط ${(m.nextDue.n ?? 1).toLocaleString('fa-IR')} (${Math.round(m.state.installmentRial / 10).toLocaleString('fa-IR')} تومان)`,
+                  })),
+                  { key: 'none', label: 'وام ثبت‌نشده (فقط هزینه عادی)' },
+                ]}
+              />
+              <p className="fin-hint">با انتخاب وام، هم قسط وام تسویه می‌شود و هم یک هزینه در دفتر ثبت می‌شود (بدون دوباره‌کاری).</p>
+            </div>
           ) : null}
         </>
       )}

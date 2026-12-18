@@ -5,22 +5,37 @@
 // «بله» before it does it.
 import { NAV_GROUPS } from '@/components/nav';
 import { creditBalance } from '../biz/ops';
-import { accountBalances, budgetStatus, daysBetween, goalPlan, loanState, monthOf, netWorth, unitPrice, upcoming, type PriceItem } from '../finance/calc';
+import { accountBalances, addDays, budgetStatus, daysBetween, goalPlan, loanState, monthOf, netWorth, unitPrice, upcoming, type Due, type PriceItem } from '../finance/calc';
+import { economyStrategy } from '../finance/economy';
+import { defaultChoice } from '../finance/importers';
 import { lendingSummary } from '../finance/lending';
 import { listItems } from '../finance/shopping';
-import { isMoneyAccount, type FinanceData, type Iso } from '../finance/model';
+import { isMoneyAccount, MARKET_ASSETS, type FinanceData, type Iso, type MarketKey } from '../finance/model';
 import { assetPerformance, portfolioPerformance } from '../finance/performance';
-import { amountIn, amountWords, clean, dateWords, numToWords, tokens } from '../finance/voice';
-import { assetIn, type AssetInfo } from './ask';
+import { amountIn, clean, dateWords, numToWords, tokens } from '../finance/voice';
+import { fluentMoneyWords } from '../voice-io';
+import { assetIn, periodDays, type AssetInfo } from './ask';
 import { liquidityPlan } from '../finance/planning';
 
 export type MoreQ =
   | { type: 'cashPlan'; days: 30 | 90 }
+  | { type: 'economyBrief' }
+  | { type: 'inflationShield' }
+  | { type: 'incomeStrategy' }
+  | { type: 'expenseLeak' }
   | { type: 'people'; who: string | null; dir: 'owed' | 'owe' | 'both'; business: boolean }
   | { type: 'budget'; categoryId: string | null }
+  | { type: 'setBudget'; categoryId: string; categoryName: string; monthlyRial: number }
   | { type: 'dues'; days: number; kind: 'all' | 'loan' | 'cheque' | 'bill' | 'income'; next: boolean }
+  | { type: 'settleDue'; dueKind: 'all' | 'loan' | 'cheque' | 'bill'; query: string }
   | { type: 'goals'; goalId: string | null }
+  | { type: 'addGoal'; name: string; targetRial: number; months: number }
   | { type: 'assetsPerf'; assetId: string | null }
+  | { type: 'addAsset'; key: MarketKey; label: string; spoken: string; qty: number; costRial: number | null }
+  | { type: 'inboxReview' }
+  | { type: 'undoLast' }
+  | { type: 'askAdvisor'; question: string }
+  | { type: 'brokerTip' }
   | { type: 'alert'; asset: AssetInfo; dir: 'above' | 'below'; value: number }
   | { type: 'nav'; href: string; label: string }
   | { type: 'shopAdd'; names: string[] }
@@ -34,12 +49,18 @@ export interface MoreReply {
   action?:
     | { type: 'alert'; asset: string; dir: 'above' | 'below'; value: number; label: string }
     | { type: 'nav'; href: string; label: string }
-    | { type: 'shopAdd'; names: string[]; label: string };
+    | { type: 'shopAdd'; names: string[]; label: string }
+    | { type: 'setBudget'; categoryId: string; categoryName: string; monthlyRial: number; label: string }
+    | { type: 'addAsset'; key: MarketKey; name: string; qty: number; costRial: number | null; label: string }
+    | { type: 'addGoal'; name: string; targetRial: number; targetDate: Iso; label: string }
+    | { type: 'settleDue'; due: Due; accountId: string; label: string }
+    | { type: 'approveInbox'; ids: string[]; label: string }
+    | { type: 'undoLast'; txnId: string; label: string };
 }
 
 const fa = (n: number, digits = 0) => n.toLocaleString('fa-IR', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 const toman = (rial: number) => `${fa(Math.round(rial / 10))} تومان`;
-const words = (rial: number) => amountWords(Math.round(Math.abs(rial) / 10) * 10);
+const words = (rial: number) => fluentMoneyWords(rial);
 const pct = (p: number) => `${p < 0 ? 'منفی ' : ''}${numToWords(Math.round(Math.abs(p)))} درصد`;
 const ASKED = /[?؟]|(^| )(چند|چنده|چقدر|چقدره|چه قدر|کی|کیه|کیا|کدوم|کدام|چطور|چطوره|چیه|چی|مونده|مانده|بگو|نشون|نشان)( |$)/;
 
@@ -69,6 +90,18 @@ const PAGE_ALIAS: [RegExp, string][] = [
   [/(^| )(تنظیمات|یادآوری|پشتیبان)/, '/settings'],
   [/(^| )(آموزش)/, '/learn'],
   [/(^| )(کسب ?و ?کار|مغازه)/, '/biz'],
+  [/(^| )(دیده ?بان رشد|شروع رشد|رشد روزانه)/, '/growth'],
+  [/(^| )(سبد پیشنهادی|سبد دارایی)/, '/portfolio'],
+  [/(^| )(بورس|سهام)( |$)/, '/stocks'],
+  [/(^| )(کریپتو|رمزارز|ارز دیجیتال)/, '/crypto'],
+  [/(^| )(نوسان ?گیری|نوسانگیری)/, '/swing'],
+  [/(^| )(فیوچرز)/, '/futures'],
+  [/(^| )(معامله برخط)/, '/live'],
+  [/(^| )(ماتریس ریسک|ریسک)/, '/risk'],
+  [/(^| )(سناریو)/, '/scenarios'],
+  [/(^| )(ماشین ?حساب)/, '/tools'],
+  [/(^| )(ورود از بانک|صف پیامک|پیامک ?های بانکی)/, '/import'],
+  [/(^| )(مرکز ربات|ربات تلگرام)/, '/bot'],
 ];
 const OPEN = /(^| )(باز کن|بازش کن|برو به|برو تو|برو|ببرم به|ببر به|نشونم بده صفحه|صفحه)( |$)/;
 
@@ -112,6 +145,88 @@ export function parseMore(d: FinanceData, raw: string, today: Iso): MoreQ | null
   // the shopping list (shopping.ts, rule 100): «شیر و نون رو به لیست خرید اضافه کن», «چی باید بخرم؟»
   const shop = shoppingQ(c, asked);
   if (shop) return shop;
+
+  // ask advisor directly: «از مشاور بپرس چیکار کنم»
+  const advMatch = raw.trim().match(/^(?:از\s+)?(?:مشاور|کلود)\s+بپرس[:،\s]+(.+)$/);
+  if (advMatch && advMatch[1].trim().length >= 3) {
+    return { type: 'askAdvisor', question: advMatch[1].trim() };
+  }
+
+  // undo last transaction: «آخرین تراکنش رو پاک کن»
+  if (/(آخرین تراکنش|تراکنش آخر|تراکنش قبلی).*(پاک|حذف|برگردون|لغو)|(پاک|حذف|برگردون).*(آخرین تراکنش|تراکنش آخر)/.test(c)) {
+    return { type: 'undoLast' };
+  }
+
+  // broker assistant queries: «الان چی بخرم؟», «پیشنهاد بورس چیه؟», «بیت کوین لانگ یا شورت»
+  if (/(الان چی بخرم|چی بخرم|چی بفروشم|پیشنهاد کارگزار|پیشنهاد بورس|پیشنهاد کریپتو|سیگنال امروز|لانگ بگیرم یا شورت|لانگ یا شورت|شورت یا لانگ|بخرم یا بفروشم)/.test(c)) {
+    return { type: 'brokerTip' };
+  }
+
+  // pending SMS / import inbox review (when not asking to open the page)
+  if (!OPEN.test(c) && /(پیامک ?های منتظر|صف پیامک|پیامک ?های ثبت ?نشده|پیامک جدید چی|چند تا پیامک مونده)/.test(c)) {
+    return { type: 'inboxReview' };
+  }
+
+  // 3-pillar economy queries (only when not a budget/goal/asset specific query)
+  if (/(خلاصه مالی|وضعیت کلی|گزارش مالی|تحلیل تورمی|اوضاع مالیم چطوره|وضعیت اقتصادیم)/.test(c)) {
+    return { type: 'economyBrief' };
+  }
+  if (/(سپر تورمی|نقد راکد|پول راکد|فرسایش|حفظ ارزش دارایی|ارزش دارایی.*به (دلار|طلا)|داراییم به (دلار|طلا)|تورم چقدر از پولم)/.test(c)) {
+    return { type: 'inflationShield' };
+  }
+  if (/(پول مازاد|مازاد سرمایه|مازاد نقد|پول اضافمو چیکار|چطور درآمدم|کسب درآمد|فرصت رشد|وام در تورم|کجا سرمایه ?گذاری)/.test(c)) {
+    return { type: 'incomeStrategy' };
+  }
+  if (/(کجا بیشتر خرج|بیشترین خرج|بیشترین هزینه|نشت مالی|خرجم رو کم کنم|هزینه هامو کم کنم|خرج اضافه)/.test(c)) {
+    return { type: 'expenseLeak' };
+  }
+
+  // set budget: «بودجه خوراک رو بکن ۱۵ میلیون»
+  if (/(^| )بودجه /.test(` ${c} `) && /(بکن|بذار|بزار|تنظیم کن|عوض کن|تغییر بده|بگذار)/.test(c)) {
+    const cat = d.categories.find((x) => x.kind === 'expense' && ` ${c} `.includes(` ${clean(x.name)} `));
+    const normScale = c.replace(/(میلیون|هزار|میلیارد)ی(?=\s|$)/g, '$1');
+    const amt = amountIn(tokens(normScale), false);
+    if (cat && amt && amt.rial > 0) {
+      return { type: 'setBudget', categoryId: cat.id, categoryName: cat.name, monthlyRial: amt.rial };
+    }
+  }
+
+  // add asset to portfolio explicitly: «۱۰ گرم طلا به دارایی‌هام اضافه کن»
+  if (/(به دارایی|به سرمایه|دارایی اضافه کن|سرمایه اضافه کن|تو دارایی ثبت کن)/.test(c)) {
+    const asset = assetIn(c);
+    const meta = asset ? MARKET_ASSETS.find((m) => m.key === asset.key) : null;
+    if (asset && meta) {
+      const assetClean = c.replace(/(?:^|\s)(?:18|۱۸)\s*عیار(?=\s|$)|(?:^|\s)(?:999|۹۹۹)(?=\s|$)/g, ' ');
+      const amt = amountIn(tokens(assetClean), false);
+      const qty = amt ? (amt.span.unit === 'rial' ? amt.rial : amt.rial / 10) : 0;
+      if (qty > 0) {
+        return { type: 'addAsset', key: meta.key, label: meta.label, spoken: asset.spoken, qty, costRial: null };
+      }
+    }
+  }
+
+  // add savings goal: «هدف خرید لپ‌تاپ ۵۰ میلیونی برای ۶ ماه دیگه بذار»
+  if (/(^| )هدف /.test(` ${c} `) && /(بذار|بزار|بساز|اضافه کن|تعریف کن|تنظیم کن)/.test(c)) {
+    const normScale = c.replace(/(میلیون|هزار|میلیارد)ی(?=\s|$)/g, '$1');
+    const amt = amountIn(tokens(normScale), false);
+    if (amt && amt.rial > 0) {
+      const days = periodDays(c);
+      const months = days ? Math.max(1, Math.round(days / 30)) : 12;
+      const nameClean = c
+        .replace(/(^| )(هدف|برای|بذار|بزار|بساز|اضافه کن|تعریف کن|تنظیم کن|دیگه|تومان|تومن|ریال|میلیون|میلیونی|هزار|هزاری|میلیارد|میلیاردی|ماه|ماهه|سال|ساله|رو|را)(?= |$)/g, ' ')
+        .replace(/\b\d+(?:\.\d+)?\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const name = nameClean.length >= 2 && nameClean.length <= 36 ? nameClean : 'هدف مالی جدید';
+      return { type: 'addGoal', name, targetRial: amt.rial, months };
+    }
+  }
+
+  // settle due obligation explicitly: «قسط بعدی رو پرداخت شده بزن»
+  if (/(پرداخت شده بزن|پرداخت شد بزن|تسویه کن|تسویه بزن|تیک بزن)/.test(c) && /(قسط|اقساط|چک|قبض|اجاره)/.test(c)) {
+    const dueKind = /(قسط|اقساط)/.test(c) ? 'loan' : /چک/.test(c) ? 'cheque' : /(قبض|اجاره)/.test(c) ? 'bill' : 'all';
+    return { type: 'settleDue', dueKind, query: c };
+  }
 
   if (/(پولم|پول من|نقدینگی|کسری|کم میارم|کم میاریم|کم می آورم)/.test(c) && /(تا کی|تا کجا|می ?رسه|می ?رسد|کافیه|کافی|چقدر|چقد|کسری|کم میار|کم می آور|وضعیت|برنامه)/.test(c)) {
     return { type: 'cashPlan', days: /(سه ماه|۳ ماه|3 ماه|نود|۹۰|90)/.test(c) ? 90 : 30 };
@@ -386,6 +501,195 @@ export function answerMore(d: FinanceData, items: PriceItem[], today: Iso, q: Mo
         text: `${fa(t.count)} دارایی با تاریخ خرید: ${fa(t.growthPct, 1)}٪ تومانی${t.usdGrowthPct != null ? `، ${fa(t.usdGrowthPct, 1)}٪ دلاری` : ''}${t.realPct != null ? `، بعد از تورم ${fa(t.realPct, 1)}٪` : ''}.`,
         speech: `روی هم ${pct(t.growthPct)} رشد کردن${t.realPct != null ? `؛ بعد از تورم ${pct(t.realPct)}` : ''}${t.usdGrowthPct != null ? `، به دلار ${pct(t.usdGrowthPct)}` : ''}.`,
         link,
+      };
+    }
+
+    case 'economyBrief': {
+      const e = economyStrategy(d, items, today);
+      const link = { href: '/', label: 'داشبورد ۳ اولویت تورمی' };
+      const usdPart = e.preservation.netUsd !== null ? ` (معادل ${fa(Math.round(e.preservation.netUsd))} دلار)` : '';
+      const text =
+        `خلاصه ۳ اولویت اقتصاد تورمی:\n` +
+        `۱) حفظ ارزش: ${e.preservation.headline}${usdPart}\n` +
+        `۲) کسب درآمد و رشد: ${e.income.headline}\n` +
+        `۳) مدیریت هزینه‌ها: ${e.expenses.headline}`;
+      const speech =
+        `اول حفظ ارزش دارایی‌ها: ${e.preservation.shieldPct !== null ? `${pct(e.preservation.shieldPct)} سپر تورمی داری` : 'هنوز دارایی ثبت نشده'}${e.preservation.idleCashRial > 0 ? ` و حدود ${words(e.preservation.idleCashRial)} نقد راکد` : ''}. ` +
+        `دوم درآمد و رشد: ${e.income.savingsRatePct !== null ? `نرخ پس انداز این ماهت ${pct(e.income.savingsRatePct)} است` : 'درآمدی ثبت نشده'}. ` +
+        `سوم هزینه ها: ${e.expenses.overBudgetCount > 0 ? `${numToWords(e.expenses.overBudgetCount)} ردیف بودجه رد شده` : 'بودجه ها تحت کنترلن'}.`;
+      return { text, speech, link };
+    }
+
+    case 'inflationShield': {
+      const e = economyStrategy(d, items, today);
+      const p = e.preservation;
+      const link = { href: '/assets', label: 'سرمایه‌ها و سپر تورمی' };
+      const parts = [
+        p.shieldPct !== null ? `سپر تورمی: ${fa(p.shieldPct)}٪` : 'سپر تورمی: ثبت‌نشده',
+        p.netUsd !== null ? `دارایی خالص دلاری: ${fa(Math.round(p.netUsd))} دلار` : null,
+        p.netGoldGrams !== null ? `معادل طلا: ${fa(p.netGoldGrams, 1)} گرم طلای ۱۸ عیار` : null,
+        p.idleCashRial > 0 ? `نقد راکد بالای سپر اضطراری: ${toman(p.idleCashRial)} (فرسایش ماهانه حدود ${toman(p.monthlyErosionRial)})` : 'نقد راکد مازاد ندارید',
+        p.bubbleWarn,
+      ].filter(Boolean);
+      const speech =
+        (p.shieldPct !== null ? `سپر تورمی تو ${pct(p.shieldPct)} است. ` : 'هنوز دارایی ثبت نکردی. ') +
+        (p.netUsd !== null ? `ارزش کل دارایی هات حدود ${numToWords(Math.round(p.netUsd))} دلاره. ` : '') +
+        (p.idleCashRial > 0 ? `حدود ${words(p.idleCashRial)} نقد راکد داری که ماهانه نزدیک ${words(p.monthlyErosionRial)} از قدرت خریدش کم میشه.` : 'نقد راکد زیادی توی بانک نخوابوندی.');
+      return { text: parts.join(' · ') + '.', speech, link };
+    }
+
+    case 'incomeStrategy': {
+      const e = economyStrategy(d, items, today);
+      const inc = e.income;
+      const link = { href: inc.expensiveDebtRial > 0 ? '/debts' : '/growth', label: inc.expensiveDebtRial > 0 ? 'وام و بدهی' : 'دیده‌بان رشد' };
+      const text =
+        `${inc.headline} ` +
+        (inc.deployableSurplusRial > 0 ? `مازاد قابل سرمایه‌گذاری بدون فشار به نقدینگی ۳۰ روزه: ${toman(inc.deployableSurplusRial)}. ` : '') +
+        (inc.cheapDebtRial > 0 ? `تسهیلات کم‌بهره (زیر تورم): ${toman(inc.cheapDebtRial)} (پیش‌تاخت نکنید). ` : '') +
+        `بازده واقعی صندوق درآمد ثابت با تورم فعلی: ${fa(e.preservation.fixedIncomeRealPct, 1)}٪.`;
+      const speech =
+        (inc.expensiveDebtRial > 0 ? `اول ${words(inc.expensiveDebtRial)} بدهی پرهزینه داری که باید تسویه بشه. ` : '') +
+        (inc.deployableSurplusRial > 0 ? `حدود ${words(inc.deployableSurplusRial)} مازاد آماده سرمایه گذاری داری. ` : 'الان مازاد نقد آزادی برای سرمایه گذاری نداری. ') +
+        (inc.savingsRatePct !== null ? `نرخ پس اندازت هم ${pct(inc.savingsRatePct)} است.` : '');
+      return { text, speech, link };
+    }
+
+    case 'expenseLeak': {
+      const e = economyStrategy(d, items, today);
+      const ex = e.expenses;
+      const link = { href: '/budget', label: 'بودجه و هزینه‌ها' };
+      if (!ex.monthExpenseRial) {
+        return { text: 'این ماه هنوز هزینه‌ای ثبت نشده است.', speech: 'این ماه هنوز خرجی ثبت نکردی.', link };
+      }
+      const tops = ex.topCategories.map((c) => `${c.name} ${toman(c.rial)} (${fa(Math.round(c.sharePct))}٪)`).join('، ');
+      const text =
+        `خرج این ماه: ${toman(ex.monthExpenseRial)}` +
+        (ex.expenseVsAvgPct !== null ? ` (${ex.expenseVsAvgPct >= 0 ? '+' : ''}${fa(Math.round(ex.expenseVsAvgPct))}٪ نسبت به میانگین ۹۰ روزه)` : '') +
+        `. بیشترین دسته‌ها: ${tops}.` +
+        (ex.overBudgetCount || ex.hotBudgetCount ? ` بودجه ردشده: ${fa(ex.overBudgetCount)}، تند: ${fa(ex.hotBudgetCount)}.` : '');
+      const top0 = ex.topCategories[0];
+      const speech =
+        `این ماه ${words(ex.monthExpenseRial)} خرج کردی` +
+        (top0 ? `؛ بیشترینش برای ${top0.name} بوده، یعنی ${words(top0.rial)}` : '') +
+        (ex.overBudgetCount ? ` و ${numToWords(ex.overBudgetCount)} بودجه رو رد کردی` : '') +
+        '.';
+      return { text, speech, link };
+    }
+
+    case 'setBudget': {
+      const label = `بودجه «${q.categoryName}» = ${toman(q.monthlyRial)}`;
+      return {
+        text: `بودجه ماهانه «${q.categoryName}» را روی ${toman(q.monthlyRial)} بگذارم؟`,
+        speech: `بودجه ماهانه ${q.categoryName} رو بذارم روی ${words(q.monthlyRial)}؟`,
+        action: { type: 'setBudget', categoryId: q.categoryId, categoryName: q.categoryName, monthlyRial: q.monthlyRial, label },
+        link: { href: '/budget', label: 'بودجه' },
+      };
+    }
+
+    case 'addAsset': {
+      const qInt = Math.round(q.qty);
+      const qText = Number.isInteger(q.qty) ? fa(q.qty) : fa(q.qty, 3);
+      const qSpeech = Number.isInteger(q.qty) ? numToWords(qInt) : `${numToWords(Math.floor(q.qty))} ممیز ${numToWords(Math.round((q.qty % 1) * 100))}`;
+      const label = `${qText} ${q.label}`;
+      return {
+        text: `به فهرست سرمایه‌ها اضافه کنم: ${label}؟`,
+        speech: `${qSpeech} تا ${q.spoken} به سرمایه هات اضافه کنم؟`,
+        action: { type: 'addAsset', key: q.key, name: q.label, qty: q.qty, costRial: q.costRial, label },
+        link: { href: '/assets', label: 'سرمایه‌ها' },
+      };
+    }
+
+    case 'addGoal': {
+      const targetDate = addDays(today, q.months * 30);
+      const label = `${q.name} (${toman(q.targetRial)})`;
+      return {
+        text: `هدف پس‌انداز «${q.name}» با مبلغ ${toman(q.targetRial)} برای ${fa(q.months)} ماه آینده اضافه شود؟`,
+        speech: `هدف ${q.name} با مبلغ ${words(q.targetRial)} برای ${numToWords(q.months)} ماه دیگه رو بذارم؟`,
+        action: { type: 'addGoal', name: q.name, targetRial: q.targetRial, targetDate, label },
+        link: { href: '/goals', label: 'اهداف' },
+      };
+    }
+
+    case 'settleDue': {
+      const link = { href: '/debts', label: 'وام، چک و قبض' };
+      const all = upcoming(d, today, 60)
+        .filter((x) => x.rial < 0 && (q.dueKind === 'all' || x.type === q.dueKind))
+        .sort((a, b) => (a.date < b.date ? -1 : 1));
+      if (!all.length) {
+        return { text: 'سررسید پرداخت‌نشده‌ای در ۶۰ روز آینده پیدا نشد.', speech: 'قسط یا قبض پرداخت نشده ای پیدا نکردم.', link };
+      }
+      const picked = all.find((x) => q.query.includes(clean(x.label))) ?? all[0];
+      const defAcc = d.accounts.find((a) => !a.archived && !a.bizId && a.kind === 'bank')?.id ?? d.accounts.find((a) => !a.archived && a.kind !== 'person')?.id ?? '';
+      if (!defAcc) {
+        return { text: 'ابتدا یک حساب بانکی یا نقدی بسازید.', speech: 'اول یه حساب بساز.', link: { href: '/accounts', label: 'حساب‌ها' } };
+      }
+      const accName = d.accounts.find((a) => a.id === defAcc)?.name ?? '';
+      const label = `${picked.label} (${toman(-picked.rial)}) از ${accName}`;
+      const spokenLabel = picked.label.replace(/[0-9۰-۹]+/g, (m) => numToWords(Number(m.replace(/[۰-۹]/g, (ch) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(ch))))));
+      return {
+        text: `«${picked.label}» به مبلغ ${toman(-picked.rial)} را از حساب «${accName}» پرداخت‌شده ثبت کنم؟`,
+        speech: `${spokenLabel} به مبلغ ${words(-picked.rial)} رو از ${accName} پرداخت شده ثبت کنم؟`,
+        action: { type: 'settleDue', due: picked, accountId: defAcc, label },
+        link,
+      };
+    }
+
+    case 'inboxReview': {
+      const link = { href: '/import', label: 'ورود از بانک و پیامک' };
+      if (!d.inbox.length) {
+        return { text: 'صف پیامک و ورود از بانک خالی است؛ همه ردیف‌ها ثبت شده‌اند.', speech: 'هیچ پیامک ثبت نشده ای توی صف نداری.', link };
+      }
+      const preview = d.inbox.slice(0, 3).map((r) => `${r.description || 'تراکنش'} (${toman(r.amountRial)})`).join('، ');
+      const defAcc = d.accounts.find((a) => !a.archived && !a.bizId && a.kind === 'bank')?.id ?? d.accounts.find((a) => !a.archived && a.kind !== 'person')?.id ?? null;
+      const ready = d.inbox.filter((r) => {
+        const ch = defaultChoice(r);
+        return (ch === 'expense' || ch === 'income') && !!r.date && !!(r.accountId || defAcc);
+      });
+      if (ready.length) {
+        return {
+          text: `${fa(d.inbox.length)} ردیف در صف است (${preview}). ${fa(ready.length)} ردیف جهت و تاریخ مشخص دارند؛ آن‌ها را خودکار ثبت کنم؟`,
+          speech: `${numToWords(d.inbox.length)} تا پیامک توی صف مونده؛ ${numToWords(ready.length)} تاش آماده ثبته. ثبتشون کنم؟`,
+          action: { type: 'approveInbox', ids: ready.map((r) => r.id), label: `ثبت ${fa(ready.length)} ردیف آماده از صف` },
+          link,
+        };
+      }
+      return {
+        text: `${fa(d.inbox.length)} ردیف منتظر بررسی است: ${preview}. صفحه ورود را باز کنم؟`,
+        speech: `${numToWords(d.inbox.length)} تا پیامک توی صف مونده که باید نوعش مشخص بشه. صفحه ورود رو باز کنم؟`,
+        action: { type: 'nav', href: '/import', label: 'ورود از بانک و پیامک' },
+        link,
+      };
+    }
+
+    case 'undoLast': {
+      const link = { href: '/transactions', label: 'تراکنش‌ها' };
+      if (!d.txns.length) return { text: 'تراکنشی در دفتر برای حذف وجود ندارد.', speech: 'تراکنشی توی دفتر نداری.', link };
+      const last = d.txns[d.txns.length - 1];
+      const lbl = `${toman(last.amountRial)}${last.note ? ` (${last.note})` : ''}`;
+      return {
+        text: `آخرین تراکنش (${lbl} — ${dateWords(last.date, today)}) حذف شود؟`,
+        speech: `آخرین تراکنش، یعنی ${words(last.amountRial)}${last.note ? ` بابت ${last.note}` : ''} رو پاک کنم؟`,
+        action: { type: 'undoLast', txnId: last.id, label: `حذف ${lbl}` },
+        link,
+      };
+    }
+
+    case 'askAdvisor': {
+      const href = `/advisor?q=${encodeURIComponent(q.question)}`;
+      return {
+        text: `سؤال «${q.question}» را به مشاور هوش مصنوعی (Claude) ببرم؟`,
+        speech: 'سؤالت رو ببرم پیش مشاور هوشمند؟',
+        action: { type: 'nav', href, label: 'مشاور مالی' },
+        link: { href, label: 'باز کردن مشاور' },
+      };
+    }
+
+    case 'brokerTip': {
+      return {
+        text: 'در «میز کارگزار و بازار» پیشنهادهای لحظه‌ای لانگ و شورت کریپتو (با اهرم، حد ضرر، حد سود و قیمت لیکویید) و سیگنال خرید یا فروش جلسه بعدی بورس همراه با موتور خودبهینه‌ساز آماده است. بازش کنم؟',
+        speech: 'توی میز کارگزار، پیشنهادهای خرید و فروش بورس و لانگ و شورت کریپتو با حد ضرر و سود و اهرم آماده است. صفحه میز کارگزار رو باز کنم؟',
+        action: { type: 'nav', href: '/market', label: 'میز کارگزار و بازار' },
+        link: { href: '/market', label: 'باز کردن میز کارگزار' },
       };
     }
   }

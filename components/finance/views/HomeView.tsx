@@ -1,8 +1,12 @@
 'use client';
 import Link from 'next/link';
+import { useState } from 'react';
 import { budgetStatus, cashForecast, daysBetween, goalPlan, health, monthForecast, monthLabel, monthOf, monthTotals, netWorth, shiftMonth, upcoming } from '@/lib/finance/calc';
+import { economyStrategy, loggingHabit, type FrequentTemplate } from '@/lib/finance/economy';
 import type { FinanceData } from '@/lib/finance/model';
 import { isNum } from '@/lib/num';
+import { useSnapshot } from '@/components/SnapshotProvider';
+import Assistant from '@/components/assistant/Assistant';
 import DueList from '../DueList';
 import { useFinance, WithBook } from '../FinanceProvider';
 import { Bar, Card, fmtDateFa, fmtPctFa, Money, Stat } from '../kit';
@@ -15,13 +19,14 @@ import { CatIcon } from '../../icons';
 import { Art } from '../../icons';
 import CashPlan from '../CashPlan';
 import { goalGrowth } from '@/lib/finance/goal-price';
+import EconomyPillars from '../EconomyPillars';
 import FinanceHero from '../FinanceHero';
 
 export const QUICK_QUESTIONS = [
-  'وضعیت مالی این ماهم را خلاصه کن؛ کجا باید خرجم را کم کنم؟',
-  'پس‌اندازم را طلا بخرم، دلار، یا صندوق درآمد ثابت؟',
-  'وام بگیرم یا نه؟ با قسط فعلی‌ام چقدر جا دارم؟',
-  'برای رسیدن به هدف‌هایم ماهی چقدر باید کنار بگذارم؟',
+  'سپر تورمی دارایی‌هایم کافی است؟ نقد راکدم را چطور حفظ کنم؟',
+  'مازاد سرمایه‌ام را طلا بخرم، دلار، صندوق یا در رشد بازار بگذارم؟',
+  'کدام بدهی در تورم فعلی باید زودتر تسویه شود و کدام نه؟',
+  'هزینه‌های این ماهم را تحلیل کن؛ کجا نشت مالی دارم؟',
 ];
 
 interface Alert {
@@ -91,17 +96,38 @@ function Onboarding() {
 
 function Home({ d }: { d: FinanceData }) {
   const { today, items } = useFinance();
+  const { snap } = useSnapshot();
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceListen, setVoiceListen] = useState(0);
+  const [voiceInit, setVoiceInit] = useState<string | undefined>(undefined);
   const m = monthOf(today);
   const t = monthTotals(d, m);
   const nw = netWorth(d, items, today);
+  const economy = economyStrategy(d, items, today, snap?.live);
+  const habit = loggingHabit(d, today);
   const al = alerts(d, items, today);
   const budgets = budgetStatus(d, m, today).slice(0, 5);
   const next = monthForecast(d, shiftMonth(m, 1), today);
   const fresh = !d.txns.length && !d.loans.length && !d.assets.length && d.accounts.every((a) => a.openingRial === 0);
 
+  function openVoice() {
+    setVoiceInit(undefined);
+    setVoiceListen((n) => n + 1);
+    setVoiceOpen(true);
+  }
+  function openQuickChip(tpl: FrequentTemplate) {
+    const toman = Math.round(tpl.avgAmountRial / 10);
+    const verb = tpl.kind === 'income' ? 'درآمد' : 'خریدم';
+    const acc = d.accounts.find((a) => a.id === tpl.accountId)?.name;
+    setVoiceInit(`${toman} تومان ${tpl.note || tpl.label} ${verb}${acc ? ` از ${acc}` : ''}`);
+    setVoiceListen(0);
+    setVoiceOpen(true);
+  }
+
   return (
     <>
-      <FinanceHero today={today} worth={nw} />
+      <FinanceHero today={today} worth={nw} economy={economy} onOpenVoice={openVoice} />
+      <EconomyPillars economy={economy} habit={habit} onOpenVoice={openVoice} onQuickChip={openQuickChip} />
 
       <ClassicMigrate d={d} />
       <BalanceChecks d={d} />
@@ -202,6 +228,17 @@ function Home({ d }: { d: FinanceData }) {
         </div>
       </Card>
 
+      {voiceOpen ? (
+        <Assistant
+          mode="txn"
+          listen={voiceListen}
+          initialText={voiceInit}
+          onClose={() => {
+            setVoiceOpen(false);
+            setVoiceInit(undefined);
+          }}
+        />
+      ) : null}
     </>
   );
 }

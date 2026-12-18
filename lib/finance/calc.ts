@@ -6,6 +6,7 @@ import { typeInfo, type Business } from '@/lib/biz/model';
 import { creditBalance } from '@/lib/biz/ops';
 import { dailyProfit, priceChecks, sumRows } from '@/lib/biz/reports';
 import { balances } from './balance';
+import { economyStrategy } from './economy';
 import { isoToJalali, jalaliMonthLength, jalaliToIso, JALALI_MONTHS } from '@/lib/jalali';
 import { BIZ_CAPITAL_CATEGORY, BIZ_DRAW_CATEGORY, isMoneyAccount, type Bill, type Cheque, type ExpectedIncome, type FinanceData, type Goal, type Iso, type Loan, type MarketKey, type Txn } from './model';
 
@@ -702,6 +703,23 @@ export function advisorSummary(d: FinanceData, items: PriceItem[], today: Iso) {
         monthlyNeededAtFixedIncomeToman: T(p.monthlyAtSafeYieldRial),
       };
     }),
+    inflationStrategy: (() => {
+      const e = economyStrategy(d, items, today);
+      return {
+        netWorthUsd: e.preservation.netUsd === null ? null : +e.preservation.netUsd.toFixed(1),
+        netWorthGoldGrams: e.preservation.netGoldGrams === null ? null : +e.preservation.netGoldGrams.toFixed(2),
+        shieldPct: e.preservation.shieldPct === null ? null : Math.round(e.preservation.shieldPct),
+        idleCashToman: T(e.preservation.idleCashRial),
+        monthlyErosionToman: T(e.preservation.monthlyErosionRial),
+        fixedIncomeRealPct: +e.preservation.fixedIncomeRealPct.toFixed(1),
+        deployableSurplusToman: T(e.income.deployableSurplusRial),
+        cheapDebtToman: T(e.income.cheapDebtRial),
+        expensiveDebtToman: T(e.income.expensiveDebtRial),
+        fixedCommitmentsPct: e.expenses.fixedCommitmentsPct === null ? null : Math.round(e.expenses.fixedCommitmentsPct),
+        hotBudgetCount: e.expenses.hotBudgetCount,
+        overBudgetCount: e.expenses.overBudgetCount,
+      };
+    })(),
   };
 }
 

@@ -36,20 +36,26 @@ const READ_ONLY = [
  * which changes server state — stays closed to cross-origin callers, and the app hides those
  * forms (components/ui.tsx `AdminActions`).
  */
-const GET_ONLY = ['/api/paper', '/api/swing-live', '/api/holdings'];
+const GET_ONLY = ['/api/paper', '/api/swing-live', '/api/holdings', '/api/broker'];
 
 const matches = (list: string[], pathname: string) => list.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  if (pathname === '/api/settings/arvan') {
+  if (pathname === '/api/settings/arvan' || pathname === '/api/broker') {
     const origin = req.headers.get('origin') ?? '';
     if (['https://localhost', 'http://localhost', 'capacitor://localhost'].includes(origin)) {
-      const headers = { 'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, x-admin-secret' };
+      const allowHeaders =
+        pathname === '/api/settings/arvan' ? 'Content-Type, x-admin-secret' : 'Content-Type';
+      const headers = {
+        'Access-Control-Allow-Origin': origin,
+        Vary: 'Origin',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': allowHeaders,
+      };
       if (req.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers });
       const res = NextResponse.next();
-      for (const [k,v] of Object.entries(headers)) res.headers.set(k,v);
+      for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
       return res;
     }
   }
