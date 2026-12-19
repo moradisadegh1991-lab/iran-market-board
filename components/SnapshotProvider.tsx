@@ -1,9 +1,10 @@
 'use client';
 import { api, IN_APP } from '@/lib/api';
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Snapshot } from '@/lib/types';
 
 const POLL_MS = 60_000;
+const RESUME_MIN_GAP_MS = 15_000;
 /**
  * In the APK there is no server render, so the last board received is kept on the phone and
  * shown (with its own timestamp in the header) until a fresh one arrives — the market pages
@@ -33,12 +34,19 @@ export default function SnapshotProvider({ initial, children }: { initial: Snaps
   const [snap, setSnap] = useState<Snapshot | null>(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastFetchAt = useRef(0);
+  const inflight = useRef(false);
 
-  const refresh = useCallback(async () => {
+  const loadSnapshot = useCallback(async (manual: boolean) => {
+    if (inflight.current) return;
+    inflight.current = true;
+    lastFetchAt.current = Date.now();
     setBusy(true);
     try {
-      const res = await fetch(api('/api/snapshot'), { cache: 'no-store' });
-      const json = await res.json();
+      const path = manual ? `/api/snapshot?t=${Date.now()}` : '/api/snapshot';
+      const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(15_000) : undefined;
+      const res = await fetch(api(path), { cache: 'no-store', signal });
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
       setSnap(json);
       setError(null);
@@ -52,21 +60,38 @@ export default function SnapshotProvider({ initial, children }: { initial: Snaps
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      inflight.current = false;
       setBusy(false);
     }
   }, []);
+
+  const refresh = useCallback(() => loadSnapshot(true), [loadSnapshot]);
 
   useEffect(() => {
     if (!initial && IN_APP) {
       const c = cached();
       if (c) setSnap(c);
     }
-    if (!initial) refresh();
+    if (!initial) void loadSnapshot(false);
     const id = setInterval(() => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible') void loadSnapshot(false);
     }, POLL_MS);
-    return () => clearInterval(id);
-  }, [initial, refresh]);
+    const onWake = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchAt.current >= RESUME_MIN_GAP_MS) {
+        void loadSnapshot(false);
+      }
+    };
+    const onOnline = () => void loadSnapshot(true);
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('online', onOnline);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [initial, loadSnapshot]);
 
   return <SnapshotCtx.Provider value={{ snap, busy, error, refresh }}>{children}</SnapshotCtx.Provider>;
 }

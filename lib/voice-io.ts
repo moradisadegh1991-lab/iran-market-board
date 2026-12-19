@@ -166,6 +166,7 @@ export interface VoicePref {
   speed: number;
 }
 export const VOICE_INFO: Record<string, { label: string; who: string }> = {
+  amir: { label: 'امیر', who: 'مرد، طبیعی و پادکستی' },
   ganji_adabi: { label: 'گنجی ادبی', who: 'مرد، رسمی‌تر' },
   ganji: { label: 'گنجی', who: 'مرد، گرم‌تر' },
   haaniye: { label: 'هانیه', who: 'زن' },
@@ -312,7 +313,8 @@ function appIO(p: VoicePlugin, av: Awaited<ReturnType<VoicePlugin['available']>>
     async speak(text) {
       if (!av.tts) return;
       const pref = voicePref();
-      await p.speak({ text: colloquial(speakable(text)), voice: pref.voice, speed: pref.speed }).catch(async () => {
+      const chosenVoice = pref.voice ?? (av.voices?.includes('amir') ? 'amir' : null);
+      await p.speak({ text: colloquial(speakable(text)), voice: chosenVoice, speed: pref.speed }).catch(async () => {
         // the built-in voice failed to start (only known once it tried): ask again what can speak, and why not
         const a = await p.available().catch(() => null);
         if (a) Object.assign(av, { tts: a.tts, ttsEngine: a.ttsEngine, builtInError: a.builtInError ?? null });
@@ -356,7 +358,15 @@ interface SR {
 function persianVoice(): Promise<SpeechSynthesisVoice | null> {
   const ss = window.speechSynthesis;
   if (!ss) return Promise.resolve(null);
-  const pick = () => ss.getVoices().find((v) => /^fa(\b|-|_)/i.test(v.lang)) ?? null;
+  const pick = () => {
+    const fa = ss.getVoices().filter((v) => /^fa(\b|-|_)/i.test(v.lang));
+    if (!fa.length) return null;
+    const score = (v: SpeechSynthesisVoice) =>
+      (/natural|neural|online|google|microsoft|dariush|dilara|farid/i.test(v.name) ? 3 : 0) +
+      (/espeak/i.test(v.name) ? -2 : 0) +
+      (v.localService ? 0.5 : 0);
+    return [...fa].sort((a, b) => score(b) - score(a))[0] ?? null;
+  };
   const now = pick();
   if (now || ss.getVoices().length) return Promise.resolve(now);
   // Chrome fills the list a moment later

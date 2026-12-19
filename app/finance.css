@@ -872,4 +872,12 @@ a.fin-mini { text-decoration: none; display: inline-flex; align-items: center; g
   padding: 8px 12px; border-radius: 12px; background: #eef6fb; border: 1px solid #c5dff0;
   font-size: 12.5px; color: var(--lapis); font-weight: 600;
 }
-@media (prefers-reduced-motion: reduce) { .voice-orb-btn { transition: none; } }
+.fin-stat dd, .hero-amount, .broker-levels strong, .broker-kpis dd { font-variant-numeric: tabular-nums; }
+.fin-stat dd { font-weight: 700; }
+.broker-kpis dd { font-weight: 700; }
+.voice-fab {
+  box-shadow: 0 4px 14px rgba(22, 32, 45, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.16) inset;
+  transition: transform 0.14s ease-out, background-color 0.14s ease-out;
+}
+.voice-fab:active { transform: scale(0.96); }
+@media (prefers-reduced-motion: reduce) { .voice-orb-btn, .voice-fab { transition: none; } }

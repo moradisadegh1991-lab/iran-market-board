@@ -1020,7 +1020,8 @@ export default function Assistant({
                 برگرداندن
               </button>
               <button type="button" className="btn" onClick={nextQuickTxn}>
-                🎙 تراکنش بعدی
+                <Mic size={16} aria-hidden="true" />
+                <span>تراکنش بعدی</span>
               </button>
             </div>
           </div>
@@ -1128,7 +1129,8 @@ export default function Assistant({
 /** whose voice and how fast (rule 86): the app's own voices in an APK that carries them; the pace everywhere */
 export function VoicePicker({ io, onSample }: { io: VoiceIO; onSample: (text: string) => void }) {
   const [pref, setPref] = useState(() => voicePref());
-  const voices = io.voices ?? [];
+  const rawVoices = io.voices ?? [];
+  const voices = rawVoices.includes('amir') ? ['amir', ...rawVoices.filter((v) => v !== 'amir')] : rawVoices;
   const current = pref.voice && voices.includes(pref.voice) ? pref.voice : voices[0] ?? null;
   const pick = (p: typeof pref, sample: string) => {
     setPref(p);

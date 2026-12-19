@@ -28,14 +28,17 @@ export function parseNobitex(json: any) {
 
 /** Which symbols have an open RLS market (for the screener's "tradable in Iran" flag) */
 export async function fetchNobitexTradable(symbols: string[]): Promise<string[]> {
-  const list = [...new Set(symbols.map((s) => s.toLowerCase()).filter((s) => /^[a-z0-9]+$/.test(s)))].slice(0, 80);
-  if (!list.length) return [];
-  const json = await fetchJson(`${BASE}/market/stats?srcCurrency=${list.join(',')}&dstCurrency=rls`, { timeoutMs: 7000, retries: 0 });
+  const wanted = new Set(symbols.map((s) => s.toLowerCase()).filter((s) => /^[a-z0-9]+$/.test(s)));
+  if (!wanted.size) return [];
+  const json = await fetchJson(`${BASE}/market/stats`, { timeoutMs: 8000, retries: 0 });
   if (!json?.stats || !Object.keys(json.stats).length) throw new Error('Nobitex: no market listings');
   const stats = json.stats;
   return Object.entries(stats)
-    .filter(([, v]: [string, any]) => v && !v.isClosed && isNum(num(v.latest)))
-    .map(([k]) => k.split('-')[0]);
+    .filter(([k, v]: [string, any]) => {
+      if (!k.endsWith('-rls') || !v || v.isClosed || !isNum(num(v.latest))) return false;
+      return wanted.has(k.slice(0, -4).toLowerCase());
+    })
+    .map(([k]) => k.slice(0, -4).toLowerCase());
 }
 
 /** Daily closes; Nobitex UDF returns { s, t[], c[] } — falls back to Wallex for USDTIRT when UDF is WAF-blocked */

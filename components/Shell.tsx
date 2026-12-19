@@ -128,7 +128,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {error && snap ? (
             <div className="wrap">
               <p className="banner warn" role="alert">
-                آخرین به‌روزرسانی قیمت‌ها ناموفق بود ({error}). اعداد مربوط به آخرین دریافت موفق است.
+                آخرین به‌روزرسانی قیمت‌ها ناموفق بود ({error}). اعداد مربوط به آخرین دریافت موفق است.{' '}
+                <button type="button" className="fin-mini" onClick={refresh} disabled={busy}>
+                  {busy ? 'در حال تلاش…' : 'تلاش دوباره'}
+                </button>
               </p>
             </div>
           ) : null}

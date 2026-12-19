@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url))); // android-app/
 const OUT = join(ROOT, 'tts');
 export const TTS = {
-  version: 'ganji_adabi-int8-1.13.8+kws-zh-en-3M+ganji+haaniye-int8',
+  version: 'ganji_adabi-int8-1.13.8+kws-zh-en-3M+amir+ganji+haaniye-int8',
   aar: {
     url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar',
     sha256: 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471',
@@ -47,6 +47,13 @@ export const TTS = {
     },
   },
   extra: [
+    {
+      id: 'amir',
+      url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-amir-medium-int8.tar.bz2',
+      sha256: 'b79dbf0b6b9629a36fd541bfda83817ec12e2697557d87b918638445971eac46',
+      dir: 'vits-piper-fa_IR-amir-medium-int8',
+      onnx: 'fa_IR-amir-medium.onnx',
+    },
     {
       id: 'ganji',
       url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-ganji-medium-int8.tar.bz2',

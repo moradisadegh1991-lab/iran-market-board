@@ -28,7 +28,7 @@ export default function FinanceHero({
     <section className="finance-hero" aria-label="نمای کلی مالی">
       <div className="finance-hero-intro">
         <span className="hero-kicker"><span className="hero-dot" /> نمای شخصی شما در اقتصاد تورمی</span>
-        <h1>حفظ ارزش،<br /><span>رشد و نظم مالی.</span></h1>
+        <h1>حفظ ارزش،<br /><span>رشد و نظم مالی</span></h1>
         <p>اول قدرت خرید دارایی‌ها را حفظ کنید، دوم درآمد بسازید<br className="hero-break" /> و سوم هزینه‌ها را هوشمندانه مهار کنید.</p>
         <div className="hero-actions-row">
           <span className="hero-date"><CalendarDays size={16} aria-hidden="true" />{fmtDateFa(today)}</span>

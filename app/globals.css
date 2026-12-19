@@ -2,16 +2,16 @@
    Identity: exchange-shop rate board (lapis + saffron wordmark) on a calm paper page.
    Saffron = brand + "you are here" only. Teal = things you can press. Green/red = price direction only. */
 :root {
-  --paper: #f2f4f8;
+  --paper: #f4f5f7;
   --surface: #ffffff;
   --ink: #16202d;
   --ink-2: #384456;
   --muted: #5d6878;
-  --line: #dce1e8;
-  --line-soft: #e9edf2;
+  --line: rgba(22, 32, 45, 0.11);
+  --line-soft: rgba(22, 32, 45, 0.06);
   --lapis: #1a2848;
   --lapis-2: #223358;
-  --lapis-line: #33466f;
+  --lapis-line: rgba(255, 255, 255, 0.14);
   --saffron: #d9a02a;
   --teal: #0d7377;
   --teal-soft: #e0f0ef;
@@ -29,8 +29,8 @@
   --display: 'Lalezar', 'Vazirmatn Variable', Tahoma, sans-serif;
   --body: 'Vazirmatn Variable', Vazirmatn, Tahoma, sans-serif;
   --r-s: 8px;
-  --r-m: 14px;
-  --shadow: 0 1px 2px rgba(22, 32, 45, 0.05), 0 4px 14px rgba(22, 32, 45, 0.05);
+  --r-m: 16px;
+  --shadow: 0 1px 2px rgba(22, 32, 45, 0.04), 0 4px 12px rgba(22, 32, 45, 0.04);
 }
 
 * { box-sizing: border-box; }
@@ -74,8 +74,8 @@ bdi { unicode-bidi: isolate; }
 
 /* ── App frame: compact header, bottom bar + «بیشتر» sheet on phones, sidebar on wide screens ── */
 .app { min-height: 100vh; }
-.appbar { position: sticky; top: 0; z-index: 40; background: linear-gradient(135deg, var(--lapis) 0%, #233a6b 100%); color: #e8ecf4; box-shadow: 0 2px 12px rgba(16, 26, 48, 0.18); padding-top: env(safe-area-inset-top); }
-.appbar-inner { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 16px; max-width: 1440px; margin: 0 auto; }
+.appbar { position: sticky; top: 0; z-index: 40; background: var(--lapis); color: #e8ecf4; border-bottom: 1px solid var(--lapis-line); padding-top: env(safe-area-inset-top); }
+.appbar-inner { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; max-width: 1440px; margin: 0 auto; }
 .wordmark { font-family: var(--display); font-size: 27px; line-height: 1; color: var(--saffron); text-decoration: none; padding-top: 4px; flex: none; }
 .appbar-title { flex: 1 1 auto; min-width: 0; font-weight: 700; font-size: 15.5px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #b9c3d9; flex: none; }
@@ -179,10 +179,10 @@ body.sheet-open { overflow: hidden; }
 }
 
 .page { padding-bottom: 32px; min-height: 60vh; }
-.page-head { padding: 22px 0 6px; }
-.page-head h1 { font-size: 26px; line-height: 1.35; font-weight: 800; margin: 0 0 6px; color: var(--lapis); letter-spacing: 0; }
-.lede { margin: 0; color: var(--muted); max-width: 72ch; font-size: 15px; }
-h2 { font-size: 18px; line-height: 1.4; font-weight: 800; margin: 0; color: var(--ink); }
+.page-head { padding: 24px 0 8px; }
+.page-head h1 { font-size: 24px; line-height: 1.35; font-weight: 700; margin: 0 0 8px; color: var(--lapis); letter-spacing: 0; }
+.lede { margin: 0; color: var(--muted); max-width: 72ch; font-size: 15px; line-height: 1.7; }
+h2 { font-size: 18px; line-height: 1.4; font-weight: 700; margin: 0; color: var(--ink); letter-spacing: 0; }
 
 .banner { background: #fff6dd; border: 1px solid #ecd28f; color: #5b4510; padding: 10px 14px; border-radius: var(--r-s); margin: 14px 0 0; font-size: 14px; }
 .banner.warn { background: #fdeceb; border-color: #efbdb8; color: #6d231c; }
