@@ -40,10 +40,15 @@ runuser -u "$app_user" -- "$node_bin" -e '
   if (major < 20 || (major === 20 && minor < 9)) process.exit(1);
 '
 
+repo_dir=${MARKET_REPO_DIR:-/home/agydev/workspaces/github/market}
 release=$(mktemp -d "/opt/market-live-${sha:0:12}.XXXXXX")
 chown "$app_user" "$release"
-curl -fsSL "https://codeload.github.com/moradisadegh1991-lab/iran-market-board/tar.gz/$sha" |
-  runuser -u "$app_user" -- tar -xz --strip-components=1 -C "$release"
+if [[ -d "$repo_dir/.git" ]] && git -C "$repo_dir" cat-file -e "${sha}^{commit}" 2>/dev/null; then
+  git -C "$repo_dir" archive "$sha" | runuser -u "$app_user" -- tar -x -C "$release"
+else
+  curl -fsSL "https://codeload.github.com/moradisadegh1991-lab/iran-market-board/tar.gz/$sha" |
+    runuser -u "$app_user" -- tar -xz --strip-components=1 -C "$release"
+fi
 for file in .env .env.local .env.production .env.production.local; do
   if [[ -f "$old_dir/$file" ]]; then
     runuser -u "$app_user" -- install -m 0600 "$old_dir/$file" "$release/$file"
@@ -65,6 +70,7 @@ pending=$(mktemp "$dropin_dir/.market-release.XXXXXX")
 cat > "$pending" <<UNIT
 [Service]
 WorkingDirectory=$release
+EnvironmentFile=-/etc/market-live/brs.env
 ExecStart=
 ExecStart=$node_bin $release/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port $port
 UNIT

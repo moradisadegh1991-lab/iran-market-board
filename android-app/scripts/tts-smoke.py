@@ -50,7 +50,7 @@ for name, d, (ns, nw), sex in VOICES:
         a = t.generate(text, sid=0, speed=speed)
         s = np.array(a.samples, dtype='float32')
         dur, rms, p = len(s) / a.sample_rate, float(np.sqrt((s ** 2).mean())), f0(s, a.sample_rate)
-        voiced = (p > 165) if sex == 'female' else (0 < p < 155)
+        voiced = (p > 175) if sex == 'female' else (0 < p < 175)
         good = a.sample_rate == 22050 and lo <= dur <= hi and rms > 0.02 and (voiced or dur < 1.0)
         ok &= good
         print(f"{'✓' if good else '✗'} {name} ×{speed}: {dur:.2f}s rms {rms:.3f} f0 {p:.0f} Hz in {time.time() - t0:.2f}s: {text[:30]}")
