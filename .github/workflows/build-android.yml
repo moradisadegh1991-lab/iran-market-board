@@ -6,7 +6,7 @@
 #   • the same APK as a workflow artifact
 #
 # Secrets (repo → Settings → Secrets and variables → Actions), all optional:
-#   BOARD_URL            the deployment the app talks to (default https://iran-market-board.vercel.app)
+#   BOARD_URL            the deployment the app talks to (default https://market.anzanagenticai.ir)
 #   ANDROID_KEYSTORE_B64 base64 of your own .keystore/.jks — use this for Myket / Cafe Bazaar
 #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 #
@@ -71,7 +71,7 @@ jobs:
           INPUT_URL: ${{ github.event.inputs.board_url }}
           SECRET_URL: ${{ secrets.BOARD_URL }}
         run: |
-          URL="${INPUT_URL:-${SECRET_URL:-https://iran-market-board.vercel.app}}"
+          URL="${INPUT_URL:-${SECRET_URL:-https://market.anzanagenticai.ir}}"
           echo "board_url=${URL%/}" >> "$GITHUB_OUTPUT"
           echo "App will talk to ${URL%/}"
 
