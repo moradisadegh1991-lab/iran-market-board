@@ -1,0 +1,787 @@
+/* ── Floating Glass Sidebar UI (RTL Glassmorphism + Light/Dark Theme) ───────── */
+
+:root {
+  --gs-lime: #b8f12b;
+  --gs-lime-ink: #141210;
+  --gs-bg: linear-gradient(165deg, rgba(255, 255, 255, 0.72) 0%, rgba(246, 242, 237, 0.78) 52%, rgba(235, 230, 224, 0.86) 100%);
+  --gs-border: rgba(255, 255, 255, 0.72);
+  --gs-inner-top: rgba(255, 255, 255, 0.9);
+  --gs-shadow: 0 20px 50px rgba(22, 20, 18, 0.14), 0 4px 16px rgba(22, 20, 18, 0.06);
+  --gs-ink: #1c1715;
+  --gs-ink-2: #4a403b;
+  --gs-muted: #766a64;
+  --gs-pill-hover: rgba(28, 23, 21, 0.07);
+  --gs-pill-active-bg: rgba(255, 255, 255, 0.78);
+  --gs-pill-active-border: rgba(28, 23, 21, 0.16);
+  --gs-search-bg: rgba(28, 23, 21, 0.06);
+  --gs-search-border: rgba(28, 23, 21, 0.12);
+  --gs-tree-line: rgba(28, 23, 21, 0.18);
+  --gs-divider: rgba(28, 23, 21, 0.1);
+  --gs-tooltip-bg: rgba(24, 19, 17, 0.92);
+  --gs-tooltip-ink: #f7f4f1;
+}
+
+html[data-theme='dark'] {
+  --paper: #0f0c0b;
+  --surface: #1a1514;
+  --ink: #f4f1ee;
+  --ink-2: #d4cbc5;
+  --muted: #9e938c;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-soft: rgba(255, 255, 255, 0.06);
+  --lapis: #1e293b;
+  --lapis-2: #283548;
+  --lapis-line: rgba(255, 255, 255, 0.12);
+  --teal: #2dd4bf;
+  --teal-soft: rgba(45, 212, 191, 0.14);
+  --up: #34d399;
+  --up-soft: rgba(52, 211, 153, 0.16);
+  --down: #fb7185;
+  --down-soft: rgba(251, 113, 133, 0.16);
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+
+  --gs-bg: linear-gradient(165deg, rgba(61, 49, 45, 0.65) 0%, rgba(36, 27, 25, 0.75) 52%, rgba(20, 15, 14, 0.85) 100%);
+  --gs-border: rgba(255, 255, 255, 0.2);
+  --gs-inner-top: rgba(255, 255, 255, 0.24);
+  --gs-shadow: 0 24px 60px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.3);
+  --gs-ink: #f7f4f1;
+  --gs-ink-2: rgba(247, 244, 241, 0.82);
+  --gs-muted: rgba(247, 244, 241, 0.52);
+  --gs-pill-hover: rgba(255, 255, 255, 0.1);
+  --gs-pill-active-bg: rgba(255, 255, 255, 0.18);
+  --gs-pill-active-border: rgba(255, 255, 255, 0.35);
+  --gs-search-bg: rgba(255, 255, 255, 0.1);
+  --gs-search-border: rgba(255, 255, 255, 0.15);
+  --gs-tree-line: rgba(255, 255, 255, 0.2);
+  --gs-divider: rgba(255, 255, 255, 0.14);
+  --gs-tooltip-bg: rgba(28, 22, 20, 0.92);
+  --gs-tooltip-ink: #f7f4f1;
+}
+
+/* Subtle ambient radial backdrop behind the layout so frosted backdrop-blur is clearly visible */
+.app {
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(640px 480px at 94% 10%, rgba(184, 241, 43, 0.14), transparent 62%),
+    radial-gradient(560px 440px at 86% 78%, rgba(217, 160, 42, 0.12), transparent 64%),
+    radial-gradient(520px 420px at 14% 20%, rgba(13, 115, 119, 0.08), transparent 60%);
+  background-attachment: fixed;
+}
+
+html[data-theme='dark'] .app {
+  background-image:
+    radial-gradient(680px 520px at 92% 12%, rgba(184, 241, 43, 0.14), transparent 60%),
+    radial-gradient(620px 500px at 84% 72%, rgba(154, 92, 62, 0.22), transparent 64%),
+    radial-gradient(560px 460px at 12% 24%, rgba(45, 212, 191, 0.1), transparent 62%);
+}
+
+html[data-theme='dark'] .t thead th { background: #221c1a; color: var(--muted); }
+html[data-theme='dark'] .t tbody tr:hover td,
+html[data-theme='dark'] .t tbody tr:hover th { background: rgba(255, 255, 255, 0.03); }
+html[data-theme='dark'] .voice-sheet { background: #171312; border-color: var(--line); }
+html[data-theme='dark'] .bottombar { background: rgba(22, 18, 17, 0.92); border-top-color: var(--line); }
+html[data-theme='dark'] .banner { background: rgba(217, 160, 42, 0.14); border-color: rgba(217, 160, 42, 0.35); color: #f6df9d; }
+html[data-theme='dark'] .banner.warn { background: rgba(251, 113, 133, 0.14); border-color: rgba(251, 113, 133, 0.35); color: #fecdd3; }
+html[data-theme='dark'] .banner.info { background: rgba(45, 212, 191, 0.14); border-color: rgba(45, 212, 191, 0.32); color: #99f6e4; }
+html[data-theme='dark'] .appbar { background: rgba(20, 15, 14, 0.82); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom-color: rgba(255, 255, 255, 0.1); }
+html[data-theme='dark'] .fin-input,
+html[data-theme='dark'] .select select,
+html[data-theme='dark'] .search { background: #211b19; color: var(--ink); border-color: var(--line); }
+
+/* Mobile drawer button in appbar (hidden on desktop) */
+.gs-mobile-trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--lapis-line);
+  background: transparent;
+  color: #e8ecf4;
+  cursor: pointer;
+  flex: none;
+}
+.gs-mobile-trigger:hover { background: var(--lapis-2); }
+
+/* Desktop grid layout with smooth sidebar width transition */
+@media (min-width: 1024px) {
+  .gs-mobile-trigger { display: none; }
+  .frame.gs-frame {
+    display: grid;
+    grid-template-columns: 308px minmax(0, 1fr);
+    gap: 0;
+    align-items: start;
+    max-width: 1560px;
+    transition: grid-template-columns 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .frame.gs-frame.is-collapsed {
+    grid-template-columns: 106px minmax(0, 1fr);
+  }
+}
+
+/* ── Glass Sidebar Container ──────────────────────────────────────────────── */
+.gs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(10, 8, 7, 0.56);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: fade 0.16s ease-out;
+}
+
+.gs-shell {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  width: min(304px, calc(100vw - 24px));
+  padding: 12px;
+  transform: translateX(110%);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), width 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.gs-shell.is-mobile-open {
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+@media (min-width: 1024px) {
+  .gs-backdrop { display: none; }
+  .gs-shell {
+    position: sticky;
+    top: 56px;
+    right: auto;
+    bottom: auto;
+    z-index: 30;
+    width: 276px;
+    height: calc(100vh - 56px - 32px);
+    margin: 16px;
+    padding: 0;
+    transform: none;
+    pointer-events: auto;
+  }
+  .gs-shell.is-collapsed {
+    width: 74px;
+  }
+}
+
+/* Floating circular collapse/expand button on left outer edge (RTL) */
+.gs-collapse-btn {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .gs-collapse-btn {
+    position: absolute;
+    left: -14px;
+    top: 32px;
+    z-index: 35;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: 1px solid rgba(20, 15, 14, 0.12);
+    background: #ffffff;
+    color: #1c1715;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
+    transition: transform 0.16s ease, background-color 0.16s ease;
+  }
+  .gs-collapse-btn:hover {
+    background: #f5f5f4;
+    transform: scale(1.06);
+  }
+}
+
+/* Frosted glass surface */
+.gs-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 14px;
+  border-radius: 28px;
+  background: var(--gs-bg);
+  border: 1px solid var(--gs-border);
+  box-shadow: var(--gs-shadow), inset 0 1px 0 var(--gs-inner-top);
+  backdrop-filter: blur(36px) saturate(145%);
+  -webkit-backdrop-filter: blur(36px) saturate(145%);
+  color: var(--gs-ink);
+  overflow: visible;
+}
+
+.gs-shell.is-collapsed .gs-card {
+  padding: 16px 10px;
+  align-items: center;
+}
+
+/* ── Brand Header ─────────────────────────────────────────────────────────── */
+.gs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 4px;
+}
+
+.gs-shell.is-collapsed .gs-header {
+  justify-content: center;
+  padding: 2px 0;
+}
+
+.gs-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--gs-ink);
+  min-width: 0;
+}
+
+.gs-brand-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--gs-lime);
+  color: var(--gs-lime-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 6px 18px rgba(184, 241, 43, 0.28);
+}
+
+.gs-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.gs-brand-text strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--gs-ink);
+  white-space: nowrap;
+}
+
+.gs-brand-text small {
+  font-size: 11.5px;
+  color: var(--gs-muted);
+  white-space: nowrap;
+}
+
+.gs-mobile-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--gs-search-border);
+  background: var(--gs-search-bg);
+  color: var(--gs-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+
+/* ── Glass Pill Search Bar ────────────────────────────────────────────────── */
+.gs-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--gs-search-bg);
+  border: 1px solid var(--gs-search-border);
+  color: var(--gs-muted);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.gs-search-wrap:focus-within {
+  border-color: var(--gs-pill-active-border);
+  background: var(--gs-pill-active-bg);
+  color: var(--gs-ink);
+}
+
+.gs-search-ic { flex: none; opacity: 0.78; }
+
+.gs-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--gs-ink);
+  font-size: 13px;
+}
+
+.gs-search-input::placeholder { color: var(--gs-muted); }
+
+.gs-search-clear {
+  border: 0;
+  background: transparent;
+  color: var(--gs-muted);
+  cursor: pointer;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+}
+
+.gs-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--gs-pill-hover);
+  border: 1px solid var(--gs-search-border);
+  color: var(--gs-muted);
+  line-height: 1.2;
+  flex: none;
+}
+
+/* ── Scrollable Nav Area ──────────────────────────────────────────────────── */
+.gs-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: visible;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-inline-end: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gs-tree-line) transparent;
+}
+
+.gs-shell.is-collapsed .gs-scroll {
+  width: 100%;
+  overflow: visible;
+  align-items: center;
+}
+
+.gs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.gs-section-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gs-muted);
+  padding: 0 12px 2px;
+}
+
+.gs-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gs-icon-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.gs-divider {
+  width: 32px;
+  height: 1px;
+  background: var(--gs-divider);
+  margin: 2px auto;
+  flex: none;
+}
+
+/* Pill-shaped nav items */
+.gs-nav-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gs-ink-2);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: right;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.gs-nav-pill:hover {
+  background: var(--gs-pill-hover);
+  color: var(--gs-ink);
+}
+
+.gs-nav-pill.is-active,
+.gs-tree-link.is-active {
+  background: var(--gs-pill-active-bg);
+  border-color: var(--gs-pill-active-border);
+  color: var(--gs-ink);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.gs-nav-pill.is-parent-active {
+  color: var(--gs-ink);
+  font-weight: 600;
+}
+
+.gs-nav-ic {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  opacity: 0.9;
+}
+
+.gs-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Neon lime notification badge pill */
+.gs-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--gs-lime);
+  color: var(--gs-lime-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  flex: none;
+}
+
+/* ── RTL Expandable Tree Submenu with Curved Branch Connectors ────────────── */
+.gs-tree-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.gs-tree-chev {
+  flex: none;
+  opacity: 0.65;
+  transition: transform 0.2s ease;
+}
+
+.gs-tree-chev.is-open {
+  transform: rotate(180deg);
+}
+
+.gs-tree-list {
+  list-style: none;
+  margin: 4px 20px 6px 0;
+  padding: 2px 0 2px 0;
+  border-right: 1px solid var(--gs-tree-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gs-tree-item {
+  position: relative;
+  padding-right: 16px;
+}
+
+/* Curved RTL branch connector from vertical border-right line to each nested item */
+.gs-tree-item::before {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translateY(-100%);
+  border-right: 1px solid var(--gs-tree-line);
+  border-bottom: 1px solid var(--gs-tree-line);
+  border-bottom-right-radius: 8px;
+  pointer-events: none;
+}
+
+.gs-tree-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--gs-ink-2);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.gs-tree-link:hover {
+  background: var(--gs-pill-hover);
+  color: var(--gs-ink);
+}
+
+.gs-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ── Collapsed Mode Icon Pills + Left-Side Glass Tooltips (RTL) ───────────── */
+.gs-icon-pill {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gs-ink-2);
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.gs-icon-pill:hover {
+  background: var(--gs-pill-hover);
+  color: var(--gs-ink);
+}
+
+.gs-icon-pill.is-active {
+  background: var(--gs-pill-active-bg);
+  border-color: var(--gs-pill-active-border);
+  color: var(--gs-ink);
+}
+
+.gs-lime-dot {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gs-lime);
+  box-shadow: 0 0 0 2px rgba(20, 15, 14, 0.55);
+}
+
+.gs-tooltip {
+  position: absolute;
+  right: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%) translateX(6px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--gs-tooltip-bg);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--gs-tooltip-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 80;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.gs-icon-pill:hover .gs-tooltip,
+.gs-icon-pill:focus-visible .gs-tooltip,
+.gs-profile.is-collapsed:hover .gs-tooltip,
+.gs-profile.is-collapsed:focus-visible .gs-tooltip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* ── Footer: Theme Toggle + Profile Card ──────────────────────────────────── */
+.gs-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--gs-divider);
+  width: 100%;
+}
+
+.gs-shell.is-collapsed .gs-footer {
+  align-items: center;
+}
+
+.gs-theme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--gs-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.gs-theme-row:hover {
+  background: var(--gs-pill-hover);
+  color: var(--gs-ink);
+}
+
+.gs-theme-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gs-switch {
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--gs-search-bg);
+  border: 1px solid var(--gs-search-border);
+  position: relative;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+  flex: none;
+}
+
+.gs-switch.is-on {
+  background: var(--gs-lime);
+  border-color: var(--gs-lime);
+}
+
+.gs-switch-thumb {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.gs-switch.is-on .gs-switch-thumb {
+  transform: translateX(-16px);
+  background: var(--gs-lime-ink);
+}
+
+.gs-profile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--gs-search-border);
+  background: var(--gs-search-bg);
+  color: var(--gs-ink);
+  text-decoration: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.gs-profile:hover {
+  background: var(--gs-pill-hover);
+  border-color: var(--gs-pill-active-border);
+}
+
+.gs-profile.is-collapsed {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  justify-content: center;
+}
+
+.gs-avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--gs-pill-active-bg);
+  border: 1px solid var(--gs-pill-active-border);
+  color: var(--gs-ink);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.gs-online-dot {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gs-lime);
+  border: 2px solid #1b1513;
+}
+
+.gs-profile-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+  line-height: 1.3;
+}
+
+.gs-profile-meta strong {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gs-profile-meta small {
+  font-size: 11px;
+  color: var(--gs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gs-profile-chev {
+  flex: none;
+  color: var(--gs-muted);
+}
+
+.gs-empty {
+  margin: 6px 12px;
+  font-size: 12.5px;
+  color: var(--gs-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gs-shell,
+  .frame.gs-frame,
+  .gs-collapse-btn,
+  .gs-tooltip,
+  .gs-tree-chev,
+  .gs-switch-thumb {
+    transition: none;
+  }
+}

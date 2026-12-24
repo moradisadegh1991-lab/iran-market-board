@@ -2,49 +2,31 @@
 import BizSync from './biz/BizSync';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSnapshot } from './SnapshotProvider';
 import { useNotify } from './NotifyProvider';
 import { fmtDateTimeFa } from '@/lib/num';
-import { BOTTOM_TABS, NAV_GROUPS, pageOf } from './nav';
+import { BOTTOM_TABS, pageOf } from './nav';
 import Assistant from './assistant/Assistant';
+import GlassSidebar, { type ThemeMode } from './GlassSidebar';
 import { onAssist } from '@/lib/voice-io';
-import { Bell, LayoutGrid, Mic, RefreshCw } from 'lucide-react';
+import { Bell, LayoutGrid, Menu, Mic, RefreshCw } from 'lucide-react';
 import { PageIcon } from './icons';
 import { useFinance } from './finance/FinanceProvider';
 
 /**
  * One app: on a phone a compact header, a bottom bar for the four places used every day and a
- * «بیشتر» sheet with every page; on a wide screen the same list as a sidebar. All navigation is
- * client-side <Link> — inside the APK an <a href="/x"> would always land on the dashboard
- * (CLAUDE.md rule 35).
+ * floating RTL Glass Sidebar slide-over drawer; on a wide screen the floating Glass Sidebar with
+ * smooth collapse/expand and persisted dark/light theme. All navigation is client-side <Link> —
+ * inside the APK an <a href="/x"> would always land on the dashboard (CLAUDE.md rule 35).
  */
+
+const SIDEBAR_KEY = 'imf.sidebar.collapsed.v1';
+const THEME_KEY = 'imf.theme.v1';
 
 // the bottom bar and the header use the same Lucide set as the menu (components/icons.tsx)
 const Icon = ({ k }: { k: string }) => (k === 'more' ? <LayoutGrid size={24} strokeWidth={1.9} aria-hidden="true" /> : <PageIcon href={k} size={24} />);
 const BOTTOM_LABEL: Record<string, string> = { '/': 'خانه', '/transactions': 'تراکنش‌ها', '/accounts': 'حساب‌ها', '/market': 'بازار', '/advisor': 'مشاور' };
-
-function Tiles({ path, onPick }: { path: string; onPick?: () => void }) {
-  return (
-    <>
-      {NAV_GROUPS.map((g) => (
-        <section key={g.title} className="nav-group">
-          <h3>{g.title}</h3>
-          <div className="tiles">
-            {g.items.map((p) => (
-              <Link key={p.href} href={p.href} className={`tile tone-${g.tone}`} aria-current={path === p.href ? 'page' : undefined} onClick={onPick}>
-                <span className="tile-ic" aria-hidden="true">
-                  <PageIcon href={p.href} />
-                </span>
-                <span className="tile-t">{p.label}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ))}
-    </>
-  );
-}
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -52,7 +34,49 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { unread } = useNotify();
   const { data: financeData, today } = useFinance();
   const [more, setMore] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>('light');
   const [ask, setAsk] = useState(false);
+
+  // Hydrate persisted sidebar collapse & theme preferences
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SIDEBAR_KEY) === '1') setCollapsed(true);
+      const savedTheme = localStorage.getItem(THEME_KEY);
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        setTheme(savedTheme);
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch {
+      // storage unavailable
+    }
+  }, []);
+
+  const toggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_KEY, next ? '1' : '0');
+      } catch {
+        // session only
+      }
+      return next;
+    });
+  };
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // session only
+      }
+      return next;
+    });
+  };
+
   const nudgeDot = !!financeData && (financeData.inbox.length > 0 || !financeData.txns.some((t) => t.date === today));
   // the phone asked for the assistant (assist gesture, tile, shortcut — rule 74): open it and listen
   const [assistN, setAssistN] = useState(0);
@@ -71,7 +95,29 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const here = pageOf(path);
   const inBottom = (BOTTOM_TABS as readonly string[]).includes(path);
 
-  // the sheet closes on navigation and on Escape, and the page behind it does not scroll
+  const badges = useMemo<Record<string, number>>(() => {
+    const out: Record<string, number> = {};
+    if (unread > 0) out['/alerts'] = unread;
+    const inboxCount = financeData?.inbox.length ?? 0;
+    if (inboxCount > 0) out['/import'] = inboxCount;
+    if (failing > 0) out['/bot'] = failing;
+    const openShop = (financeData?.shopping ?? []).filter((x) => !x.done).length;
+    if (openShop > 0) out['/shopping'] = openShop;
+    return out;
+  }, [unread, financeData, failing]);
+
+  const activeAccounts = useMemo(
+    () => (financeData?.accounts ?? []).filter((a) => !a.archived && a.kind !== 'person').length,
+    [financeData],
+  );
+  const profileName = financeData?.biz?.name || 'دفتر مالی من';
+  const profileSubtitle = financeData?.biz
+    ? 'شخصی + کسب‌وکار · ذخیره محلی'
+    : activeAccounts > 0
+      ? `${activeAccounts.toLocaleString('fa-IR')} حساب فعال · ذخیره محلی`
+      : 'ذخیره امن روی همین دستگاه';
+
+  // the mobile drawer closes on navigation and on Escape, and the page behind it does not scroll
   useEffect(() => setMore(false), [path]);
   useEffect(() => {
     if (!more) return;
@@ -97,6 +143,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       <BizSync />
       <header className="appbar">
         <div className="appbar-inner">
+          <button
+            type="button"
+            className="gs-mobile-trigger"
+            onClick={() => setMore(true)}
+            aria-label="باز کردن منوی بخش‌ها"
+            aria-expanded={more}
+          >
+            <Menu size={19} strokeWidth={2} aria-hidden="true" />
+          </button>
           <Link href="/" className="wordmark" aria-label="مالی من، خانه">
             مالی من
           </Link>
@@ -120,10 +175,19 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <div className="frame">
-        <aside className="sidebar" aria-label="همه صفحه‌ها">
-          <Tiles path={path} />
-        </aside>
+      <div className={`frame gs-frame${collapsed ? ' is-collapsed' : ''}`}>
+        <GlassSidebar
+          path={path}
+          collapsed={collapsed}
+          onToggleCollapse={toggleCollapse}
+          mobileOpen={more}
+          onCloseMobile={() => setMore(false)}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          badges={badges}
+          profileName={profileName}
+          profileSubtitle={profileSubtitle}
+        />
         <div className="content">
           {error && snap ? (
             <div className="wrap">
@@ -158,20 +222,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </button>
       </nav>
 
-      {more ? (
-        <div className="sheet-wrap" onClick={() => setMore(false)}>
-          <div className="sheet" role="dialog" aria-modal="true" aria-label="همه بخش‌ها" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" aria-hidden="true" />
-            <div className="sheet-head">
-              <b>همه بخش‌ها</b>
-              <button type="button" className="sheet-close" onClick={() => setMore(false)} aria-label="بستن">
-                ✕
-              </button>
-            </div>
-            <Tiles path={path} onPick={() => setMore(false)} />
-          </div>
-        </div>
-      ) : null}
       {!ask ? (
         <button
           type="button"
