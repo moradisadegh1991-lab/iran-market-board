@@ -13,6 +13,7 @@ import { Empty, Pct, PageHead, Select } from '../../ui';
 import { useFinance, WithBook } from '../FinanceProvider';
 import { AssetEdit, AssetForm, PerfLine, priceOn, usdFa } from '../asset-parts';
 import { Card, confirmDelete, fmtDateFa, fmtPctFa, Modal, Money } from '../kit';
+import WealthIntelligencePanel from '../WealthIntelligencePanel';
 
 const fa = (n: number, d = 6) => n.toLocaleString('fa-IR', { maximumFractionDigits: d });
 
@@ -295,6 +296,7 @@ function Page({ d }: { d: FinanceData }) {
               </div>
             </Card>
           ) : null}
+          <WealthIntelligencePanel d={d} />
           <details className="method asset-nw">
             <summary>دارایی خالص از چه چیزهایی ساخته شده؟</summary>
             <dl className="fin-kpis tight">

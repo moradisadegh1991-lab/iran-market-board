@@ -140,14 +140,13 @@ export async function submit(slug: string, kind: 'order' | 'booking', raw: unkno
   return { ok: true, id, item };
 }
 
-/** The owner's phone collects its inbox; `ack` deletes what it already applied. */
+/** The owner's phone collects its inbox; `ack` deletes what it already applied in parallel batches. */
 export async function pull(slug: string, token: unknown, ack: unknown): Promise<Result<{ items: InboxItem[] }>> {
   const o = await owns(slug, token);
   if (!o.ok) return o;
-  for (const id of Array.isArray(ack) ? ack.slice(0, MAX_INBOX) : []) {
-    if (typeof id !== 'string') continue;
-    await kv.lrem(K.inbox(slug), id);
-    await kv.del(K.item(slug, id));
+  const ids = (Array.isArray(ack) ? ack.slice(0, MAX_INBOX) : []).filter((id): id is string => typeof id === 'string');
+  for (let i = 0; i < ids.length; i += 25) {
+    await Promise.all(ids.slice(i, i + 25).map((id) => Promise.all([kv.lrem(K.inbox(slug), id), kv.del(K.item(slug, id))])));
   }
   return { ok: true, items: await inboxItems(slug) };
 }

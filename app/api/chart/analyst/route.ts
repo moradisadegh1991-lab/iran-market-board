@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { advisorSecret } from '@/lib/advisor';
+import { newAuditId, recordAiAudit } from '@/lib/agents/audit';
+import { verifyNumericGrounding } from '@/lib/agents/guardrails';
 import { safeEqual } from '@/lib/auth';
 import { analystChart, validAnalystAsset } from '@/lib/analyst-data';
 import { resolveArvanConfig } from '@/lib/arvan-settings';
@@ -25,6 +27,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const t0 = Date.now();
+  const auditId = newAuditId();
   const config = await resolveArvanConfig().catch(() => null);
   const secret = advisorSecret();
   if (!config || !secret) return json({ error: 'اتصال مدل آروان در تنظیمات سرور کامل نشده است.' }, 503);
@@ -42,6 +46,44 @@ export async function POST(req: Request) {
   const limit = Number(process.env.ARVAN_AI_DAILY_LIMIT ?? 30);
   if (!Number.isSafeInteger(limit) || used > limit) return json({ error: 'سهمیهٔ روزانهٔ تحلیل آروان به پایان رسیده است.' }, 429);
   try {
-    return json({ ...await explainChart(config, facts), model: config.model });
-  } catch { return json({ error: 'پاسخ مدل آروان دریافت نشد. اتصال و مشخصات مدل را بررسی کنید.' }, 502); }
+    const out = await explainChart(config, facts);
+    const grounding = verifyNumericGrounding(out.text, facts);
+    await recordAiAudit({
+      id: auditId,
+      at: new Date().toISOString(),
+      route: '/api/chart/analyst',
+      requestedModel: config.model,
+      actualModel: config.model,
+      toolsCalled: ['analyzeCloses'],
+      riskGuardianVetoed: false,
+      hitlProposalsCount: 0,
+      groundingPassed: grounding.passed,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      latencyMs: Date.now() - t0,
+      stopReason: 'stop',
+      error: null,
+    });
+    return json({ ...out, model: config.model, groundingPassed: grounding.passed, auditId });
+  } catch (e) {
+    await recordAiAudit({
+      id: auditId,
+      at: new Date().toISOString(),
+      route: '/api/chart/analyst',
+      requestedModel: config.model,
+      actualModel: config.model,
+      toolsCalled: ['analyzeCloses'],
+      riskGuardianVetoed: false,
+      hitlProposalsCount: 0,
+      groundingPassed: null,
+      inputTokens: null,
+      outputTokens: null,
+      cacheReadTokens: null,
+      latencyMs: Date.now() - t0,
+      stopReason: 'error',
+      error: e instanceof Error ? e.message : 'provider',
+    });
+    return json({ error: 'پاسخ مدل آروان دریافت نشد. اتصال و مشخصات مدل را بررسی کنید.' }, 502);
+  }
 }

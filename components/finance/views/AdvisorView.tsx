@@ -1,10 +1,13 @@
 'use client';
 import { api } from '@/lib/api';
 import { useEffect, useRef, useState } from 'react';
+import { parseCioResponse } from '@/lib/agents/protocol';
+import { scrubFinancialSummary } from '@/lib/agents/guardrails';
 import { advisorSummary } from '@/lib/finance/calc';
 import type { FinanceData } from '@/lib/finance/model';
 import { PageHead } from '../../ui';
 import { useFinance, WithBook } from '../FinanceProvider';
+import HitlActionCard from '../HitlActionCard';
 import { Card } from '../kit';
 import Markdown from '../Markdown';
 import { QUICK_QUESTIONS } from './HomeView';
@@ -78,7 +81,7 @@ function Advisor({ d }: { d: FinanceData }) {
     endRef.current?.scrollIntoView({ block: 'nearest' });
   }, [turns, busy]);
 
-  const summary = advisorSummary(d, items, today);
+  const summary = scrubFinancialSummary(advisorSummary(d, items, today));
 
   async function ask(text: string) {
     const q = text.trim();
@@ -139,18 +142,51 @@ function Advisor({ d }: { d: FinanceData }) {
 
       {configured === false ? (
         <p className="banner warn">
-          مشاور روی سرور فعال نیست: <code>ANTHROPIC_API_KEY</code> و یکی از <code>ADVISOR_SECRET</code> یا <code>ADMIN_SECRET</code> باید در تنظیمات Vercel باشند.
+          مشاور روی سرور فعال نیست: <code>ANTHROPIC_API_KEY</code> و <code>ADVISOR_SECRET</code> باید روی سرور تنظیم شده باشند.
         </p>
       ) : null}
 
       <Card className="fin-chat">
         {turns.length ? (
           <div className="fin-thread" aria-live="polite">
-            {turns.map((t, i) => (
-              <div key={i} className={`fin-bubble ${t.role}`}>
-                {t.role === 'assistant' ? t.content ? <Markdown text={t.content} /> : <span className="muted">در حال فکر کردن…</span> : <p>{t.content}</p>}
-              </div>
-            ))}
+            {turns.map((t, i) => {
+              if (t.role !== 'assistant') {
+                return (
+                  <div key={i} className="fin-bubble user">
+                    <p>{t.content}</p>
+                  </div>
+                );
+              }
+              const { text, meta } = parseCioResponse(t.content);
+              return (
+                <div key={i} className="fin-bubble assistant">
+                  {text ? <Markdown text={text} /> : <span className="muted">در حال تحلیل چندعاملی و اجرای ابزارهای محاسباتی…</span>}
+                  {meta ? (
+                    <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11.5 }} className="muted">
+                        <span className={meta.riskGuardian.approved ? 'up' : 'down'}>
+                          {meta.riskGuardian.approved ? '✓ Risk Guardian: مجاز' : '⛔ Risk Guardian: وتو/محدودیت فعال'}
+                        </span>
+                        {meta.toolsCalled.length > 0 ? (
+                          <span>· ابزارهای قطعی: {meta.toolsCalled.join('، ')}</span>
+                        ) : null}
+                        {!meta.marketAvailable ? (
+                          <span className="down">· ⚠️ بدون قیمت زنده بازار</span>
+                        ) : meta.staleWarning ? (
+                          <span>· ⚠️ {meta.staleWarning}</span>
+                        ) : null}
+                        {!meta.grounding.passed ? (
+                          <span className="down">· ⚠️ برخی اعداد نیاز به بررسی دستی دارند</span>
+                        ) : null}
+                      </div>
+                      {meta.proposals.map((prop) => (
+                        <HitlActionCard key={prop.id} proposal={prop} d={d} />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
             <div ref={endRef} />
           </div>
         ) : (
@@ -216,11 +252,11 @@ function Advisor({ d }: { d: FinanceData }) {
               <span className="fin-label">رمز مشاور</span>
               <input className="fin-input" type="password" dir="ltr" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="ADVISOR_SECRET" />
             </label>
-            <span className="fin-hint">کلید Claude روی سرور می‌ماند؛ این رمز فقط جلوی استفاده غریبه‌ها از آن را می‌گیرد و روی همین دستگاه ذخیره می‌شود.</span>
+            <span className="fin-hint">کلید Claude روی سرور می‌ماند؛ این رمز فقط در حافظه موقت همین نشست نگه داشته می‌شود و هرگز در localStorage ذخیره نمی‌شود.</span>
           </div>
         </div>
         <p className="muted small">
-          هر پرسش، فقط خلاصه عددی زیر را همراه متن سؤال به سرور شما و از آنجا به Anthropic می‌فرستد. یادداشت تراکنش‌ها، نام حساب‌ها و نام طرف چک‌ها فرستاده نمی‌شود و سرور چیزی ذخیره نمی‌کند.
+          پیش از ارسال، Privacy Scrubber تمام نام‌های آزاد اهداف، دارایی‌های دستی و دسته‌بندی‌های سفارشی را ناشناس می‌کند. فقط اعداد پاکسازی‌شده ارسال می‌شود و محاسبات مالی به‌جای حدس مدل توسط ابزارهای قطعی انجام می‌گیرند.
           {model ? ` مدل: ${model}.` : ''}
         </p>
         <button className="fin-mini" onClick={() => setShowData((x) => !x)} aria-expanded={showData}>

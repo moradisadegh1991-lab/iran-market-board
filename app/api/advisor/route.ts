@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { NextResponse } from 'next/server';
-import { ADVISOR_MODEL, advisorSecret, buildMessages, marketContext, SYSTEM_PROMPT, validateAdvisorRequest } from '@/lib/advisor';
+import { ADVISOR_MODEL, advisorSecret, validateAdvisorRequest } from '@/lib/advisor';
+import { META_MARKER, runCioOrchestrator } from '@/lib/agents/cio';
 import { safeEqual } from '@/lib/auth';
 import { errMsg } from '@/lib/http';
 import { tehranDate } from '@/lib/num';
@@ -21,8 +22,9 @@ export async function GET() {
 
 /**
  * POST {summary, messages:[{role,content}…]} with header `x-advisor-secret`.
- * Streams the answer back as plain UTF-8 text. Stateless: nothing the user sends is stored —
- * the only write is an atomic per-day call counter that caps what a leaked secret could cost.
+ * Runs the Guardrailed Multi-Agent CIO Orchestrator (Privacy Scrubber, Specialist Briefs,
+ * Deterministic Quant Tool-Calling, Risk Guardian Veto, Numeric Grounding Verifier, Audit Trail)
+ * and returns the grounded Persian answer + structured HITL Action Cards metadata.
  */
 export async function POST(req: Request) {
   if (!process.env.ANTHROPIC_API_KEY) {
@@ -54,42 +56,23 @@ export async function POST(req: Request) {
 
   // the board is usually cached; never let a slow source hold up the answer
   const snap = await Promise.race<Snapshot | null>([getSnapshot().catch(() => null), new Promise((r) => setTimeout(() => r(null), 6_000))]);
-  const market = marketContext(snap, Number(process.env.FIXED_INCOME_YIELD || 0.3) * 100);
+  const fixedIncomeYieldPct = Number(process.env.FIXED_INCOME_YIELD || 0.3) * 100;
 
-  const client = new Anthropic();
-  const stream = client.beta.messages.stream({
-    model: ADVISOR_MODEL,
-    max_tokens: 4_096,
-    output_config: { effort: 'medium' },
-    // on a safety decline, the API re-runs the turn on a fallback model instead of returning nothing
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    cache_control: { type: 'ephemeral' },
-    system: SYSTEM_PROMPT,
-    messages: buildMessages(parsed, market),
-  });
-
-  const enc = new TextEncoder();
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        for await (const ev of stream) {
-          if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') controller.enqueue(enc.encode(ev.delta.text));
-        }
-        const final = await stream.finalMessage();
-        if (final.stop_reason === 'refusal') controller.enqueue(enc.encode('\n\n⚠️ مشاور به این پرسش پاسخ نداد. لطفاً آن را طور دیگری بپرسید.'));
-        else if (final.stop_reason === 'max_tokens') controller.enqueue(enc.encode('\n\n… (پاسخ طولانی بود و کوتاه شد)'));
-      } catch (e) {
-        controller.enqueue(enc.encode(`\n\n⚠️ خطا در ارتباط با مشاور: ${describe(e)}`));
-      } finally {
-        controller.close();
-      }
-    },
-    cancel() {
-      stream.abort();
-    },
-  });
-  return new Response(body, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Advisor-Model': ADVISOR_MODEL } });
+  try {
+    const result = await runCioOrchestrator(parsed, snap, fixedIncomeYieldPct);
+    const body = `${result.answerText}${META_MARKER}${JSON.stringify(result.meta)}-->`;
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Advisor-Model': result.meta.model,
+        'X-Advisor-Audit-Id': result.meta.auditId,
+      },
+    });
+  } catch (e) {
+    const status = e instanceof Anthropic.RateLimitError ? 429 : e instanceof Anthropic.AuthenticationError ? 503 : 502;
+    return NextResponse.json({ error: describe(e) }, { status });
+  }
 }
 
 function describe(e: unknown): string {

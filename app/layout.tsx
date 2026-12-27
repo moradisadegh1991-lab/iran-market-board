@@ -24,7 +24,11 @@ export const viewport: Viewport = { themeColor: '#1A2848', width: 'device-width'
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let initial: Snapshot | null = null;
   try {
-    initial = await getSnapshot();
+    // Non-blocking SSR budget (1.5s): warm cache resolves in <5ms; cold misses hydrate client-side cleanly
+    initial = await Promise.race<Snapshot | null>([
+      getSnapshot(),
+      new Promise((resolve) => setTimeout(() => resolve(null), 1_500)),
+    ]);
   } catch {
     initial = null;
   }

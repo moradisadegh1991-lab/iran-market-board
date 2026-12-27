@@ -32,7 +32,7 @@ export async function explainChart(config: NonNullable<ReturnType<typeof arvanCo
   const response = await request(config.url, {
     method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
     headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: config.model, max_tokens: 550, messages: [
+    body: JSON.stringify({ model: config.model, max_tokens: 550, response_format: { type: 'json_object' }, messages: [
       { role: 'system', content: 'به فارسی و حداکثر در سه جمله نمودار روزانه را تفسیر کن. روند و همسویی یا تضاد میانگین‌ها با RSI را توضیح بده. اگر طرح مشروط وجود دارد شرط تأیید و ابطال آن را به زبان ساده بگو. برای شاخص کل فقط جهت شاخص را تفسیر کن. اگر طرح null است فقط وضعیت انتظار را توضیح بده. تمام داده‌ها قیمت پایانی‌اند. سطح جدید، خبر، حجم، احتمال موفقیت، دستور قطعی یا وعده سود اضافه نکن. فقط یک شیء JSON با دو فیلد بده. summary تفسیر کوتاه فارسی و focus آرایهٔ یک تا سه شناسه از availableFocus است. خطوطی را انتخاب کن که برای فهم همین نمودار و سناریو مهم‌ترند.' },
       { role: 'user', content: JSON.stringify(facts) },
     ] }),

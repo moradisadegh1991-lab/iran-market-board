@@ -242,10 +242,11 @@ export function learnFromResult(current: SimParams, r: SimResult, lookup: PriceL
     lessons.push({ code: 'fee_drag', tone: 'mistake', evidence: m.trades, title: 'کارمزد بیش از حد', detail: `${fmtNum(tradesPerMonth, 1)} معامله در ماه و ${fmtInt(m.feesToman)} تومان کارمزد و اسپرد؛ ${pnlBeforeFees <= 0 ? 'سود پیش از کارمزد صفر یا منفی بود' : `حدود ${fmtPct((m.feesToman / pnlBeforeFees) * 100, 0, false)} سود پیش از کارمزد صرف هزینه شد`}.`, change });
   }
 
-  // 6) news: did news-led entries go the way the news said?
+  // 6) news: measure alignment against risk-free hurdle (not 0% nominal return in an inflationary economy)
   const newsRts = rts.filter((t) => Math.abs(t.entry.newsScore) >= 5);
   if (newsRts.length >= 3) {
-    const aligned = newsRts.filter((t) => Math.sign(t.entry.newsScore) === Math.sign(t.returnPct)).length / newsRts.length;
+    const hurdlePct = (r.input.fixedIncomeYield * 100) * (Math.max(1, m.days / Math.max(1, rts.length)) / 365);
+    const aligned = newsRts.filter((t) => Math.sign(t.entry.newsScore) === Math.sign(t.returnPct - hurdlePct)).length / newsRts.length;
     if (aligned < 0.4) {
       const change = bump(() => (p.weights.news -= 0.15 * lr), 'وزن اخبار کمتر شد');
       lessons.push({ code: 'news_misread', tone: 'mistake', evidence: newsRts.length, title: 'برداشت نادرست از اخبار', detail: `فقط ${fmtPct(aligned * 100, 0, false)} از ${fmtInt(newsRts.length)} ورودی که خبر در آن اثر جدی داشت، هم‌جهت با خبر نتیجه داد.`, change });
@@ -280,10 +281,14 @@ export function learnFromResult(current: SimParams, r: SimResult, lookup: PriceL
     lessons.push({ code: 'credit', tone: 'info', evidence: closed, title: 'کدام نشانه‌ها درست گفتند', detail: `بر پایه ${fmtInt(closed)} موقعیت بسته‌شده، سهم هر نشانه در ورودهای موفق و ناموفق سنجیده شد: ${moved.join('، ')}.`, change: 'وزن اجزای سیگنال تنظیم شد' });
   }
 
-  // 8) per-asset trust from each asset's contribution
+  // 8) per-asset trust from excess contribution ABOVE the Iranian fixed-income hurdle (prevents inflation bias)
+  const windowHurdleRate = Math.pow(1 + r.input.fixedIncomeYield, Math.max(1, m.days) / 365) - 1;
   for (const a of r.attribution) {
     if (!a.trades) continue;
-    const share = (a.realizedToman + a.unrealizedToman) / (m.startEquity * 0.05);
+    const heldFrac = a.daysHeld / Math.max(1, m.days);
+    const expectedHurdleToman = m.startEquity * 0.2 * heldFrac * windowHurdleRate;
+    const excessToman = a.realizedToman + a.unrealizedToman - expectedHurdleToman;
+    const share = excessToman / (m.startEquity * 0.05);
     if (lr > 0) p.assetTrust[a.asset] *= Math.exp(0.25 * lr * Math.tanh(share));
   }
 

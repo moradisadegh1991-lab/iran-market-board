@@ -152,11 +152,19 @@ export async function broadcast(opts: { toSubscribers?: boolean; toChannel?: boo
   const targets: string[] = [];
   if (opts.toChannel !== false && process.env.TELEGRAM_CHANNEL_ID) targets.push(process.env.TELEGRAM_CHANNEL_ID);
   if (opts.toSubscribers !== false) targets.push(...(await kv.smembers(SUBS_KEY)));
+  const uniqueTargets = [...new Set(targets)];
   const results: { chat: string; error: string | null }[] = [];
-  for (const chat of [...new Set(targets)]) {
-    const error = await safeSend(chat, messages);
-    results.push({ chat, error });
-    if (error && /blocked|chat not found|deactivated/i.test(error)) await kv.srem(SUBS_KEY, chat);
+  // Send in bounded concurrent batches of 5 to avoid serverless timeout beyond ~50 subscribers
+  for (let i = 0; i < uniqueTargets.length; i += 5) {
+    const batch = uniqueTargets.slice(i, i + 5);
+    const settled = await Promise.all(
+      batch.map(async (chat) => {
+        const error = await safeSend(chat, messages);
+        if (error && /blocked|chat not found|deactivated/i.test(error)) await kv.srem(SUBS_KEY, chat);
+        return { chat, error };
+      }),
+    );
+    results.push(...settled);
   }
   return { messages: messages.length, sent: results.filter((r) => !r.error).length, failed: results.filter((r) => r.error) };
 }

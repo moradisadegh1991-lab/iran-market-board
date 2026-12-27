@@ -31,14 +31,24 @@ export function useFinance(): Ctx {
   return c;
 }
 
-function read(today: string): FinanceData {
+function read(today: string): { data: FinanceData; corruptError: string | null } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return normalizeData(JSON.parse(raw), today);
+    if (raw) return { data: normalizeData(JSON.parse(raw), today), corruptError: null };
   } catch {
-    // a corrupt entry must not take the page down; fall through to a fresh book
+    // Preserve corrupt payload under a recovery key so the next automatic update NEVER destroys it
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) localStorage.setItem(`imf.finance.corrupt.${Date.now()}`, raw);
+    } catch {
+      // ignore quota error during emergency quarantine
+    }
+    return {
+      data: emptyData(today),
+      corruptError: 'داده ذخیره‌شده در حافظه مرورگر آسیب دیده بود؛ نسخه آسیب‌دیده برای بازیابی حفظ شد. لطفاً از پشتیبان بازگردانی کنید.',
+    };
   }
-  return emptyData(today);
+  return { data: emptyData(today), corruptError: null };
 }
 
 export default function FinanceProvider({ children }: { children: React.ReactNode }) {
@@ -53,39 +63,61 @@ export default function FinanceProvider({ children }: { children: React.ReactNod
   useEffect(() => {
     const t = tehranDate();
     setToday(t);
-    ref.current = read(t);
-    setData(ref.current);
+    const loaded = read(t);
+    ref.current = loaded.data;
+    setData(loaded.data);
+    if (loaded.corruptError) setSaveError(loaded.corruptError);
+
+    // Refresh `today` across Tehran midnight or when tab/APK returns to foreground
+    const refreshDay = () => {
+      const cur = tehranDate();
+      setToday((prev) => (prev === cur ? prev : cur));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshDay();
+    };
+    const dayTimer = window.setInterval(refreshDay, 60_000);
+
     // another tab edited the book → follow it
     const onStorage = (e: StorageEvent) => {
       if (e.key === STORAGE_KEY) {
-        ref.current = read(tehranDate());
-        setData(ref.current);
+        const next = read(tehranDate());
+        ref.current = next.data;
+        setData(next.data);
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(dayTimer);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
-  const persist = useCallback((d: FinanceData) => {
+  const persist = useCallback((d: FinanceData): boolean => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
       setSaveError(null);
+      return true;
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : 'ذخیره در حافظه مرورگر ناموفق بود.');
+      setSaveError(e instanceof Error ? `حافظه مرورگر پر شده یا ذخیره ممکن نشد: ${e.message}` : 'ذخیره در حافظه مرورگر ناموفق بود.');
+      return false;
     }
   }, []);
 
   const update = useCallback(
     (fn: (draft: FinanceData) => void) => {
       if (!ref.current) return;
-      const draft = structuredClone(ref.current);
-      const known = new Set(ref.current.txns.map((t) => t.id));
+      const prev = ref.current;
+      const draft = structuredClone(prev);
+      const known = new Set(prev.txns.map((t) => t.id));
       fn(draft);
       // when each new row was booked: orders a same-day row without a time against the bank's balance (balance.ts)
       const now = Date.now();
       for (const t of draft.txns) if (!known.has(t.id) && !t.time && t.addedAt == null) t.addedAt = now;
+      if (!persist(draft)) return; // Do not let React state silently diverge from storage on QuotaExceededError
       ref.current = draft;
-      persist(draft);
       setData(draft);
     },
     [persist],
@@ -93,8 +125,8 @@ export default function FinanceProvider({ children }: { children: React.ReactNod
 
   const replace = useCallback(
     (d: FinanceData) => {
+      if (!persist(d)) return;
       ref.current = d;
-      persist(d);
       setData(d);
     },
     [persist],

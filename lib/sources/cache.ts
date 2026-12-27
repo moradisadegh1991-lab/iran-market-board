@@ -100,8 +100,9 @@ export async function cachedSource<T>(
     error: sourceErrorSummary(e?.error),
   });
 
-  // Recover long-history feeds soon after a failed request, while preserving the success TTL.
-  const retrySec = prev?.ok === false && ttlSec >= 12 * 3600 ? 1800 : ttlSec;
+  // Circuit breaker backoff: failing long-history feeds retry in 30m; failing live feeds back off 5m
+  // so geo-blocked or downed upstreams don't add 15–25s latency on every single 60s poll.
+  const retrySec = prev?.ok === false ? (ttlSec >= 12 * 3600 ? 1800 : Math.max(ttlSec, 300)) : ttlSec;
   // fresh cache (or ingest-only source): no network
   if (prev && ((prev.at >= refreshAfter && now - prev.at < retrySec * 1000) || ingestOnly.has(name))) {
     const stale = !prev.lastOkAt || now - prev.lastOkAt > Math.max(ttlSec * 3, 300) * 1000;

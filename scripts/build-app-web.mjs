@@ -56,7 +56,7 @@ layout = replaceExact(layout, "import { getSnapshot } from '@/lib/snapshot';\n",
 layout = replaceExact(layout, "export const dynamic = 'force-dynamic';\nexport const maxDuration = 60;\n", '', 'the dynamic/maxDuration exports');
 layout = replaceExact(
   layout,
-  '  let initial: Snapshot | null = null;\n  try {\n    initial = await getSnapshot();\n  } catch {\n    initial = null;\n  }\n',
+  '  let initial: Snapshot | null = null;\n  try {\n    // Non-blocking SSR budget (1.5s): warm cache resolves in <5ms; cold misses hydrate client-side cleanly\n    initial = await Promise.race<Snapshot | null>([\n      getSnapshot(),\n      new Promise((resolve) => setTimeout(() => resolve(null), 1_500)),\n    ]);\n  } catch {\n    initial = null;\n  }\n',
   '  // static export for the APK: the client fetches the board (components/SnapshotProvider.tsx)\n  const initial: Snapshot | null = null;\n',
   'the server snapshot fetch',
 );

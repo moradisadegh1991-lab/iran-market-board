@@ -1,3 +1,4 @@
+import { acquireLock } from '@/lib/lock';
 import { cacheKv, storeMode } from '@/lib/store';
 import { errMsg } from '@/lib/http';
 import { clamp, fmtInt, fmtNum, fmtPct, fmtPrice, isNum, isTseSessionOpen, isTseTradingDay, rialToToman, tehranDate } from '@/lib/num';
@@ -29,7 +30,10 @@ const LOCK_KEY = 'snapshot:lock';
 // The last snapshot this server instance built or read (per warm instance): every client polls once a minute, and each
 // poll used to read the 115 KB snapshot back from Redis. Redis now holds a copy for cold instances, written every 5 minutes.
 const SNAP_SYNC_MS = 5 * 60_000;
-const gs = globalThis as unknown as { __snapL1?: { snap: Snapshot; syncedAt: number } };
+const gs = globalThis as unknown as {
+  __snapL1?: { snap: Snapshot; syncedAt: number };
+  __snapInFlight?: Promise<Snapshot>;
+};
 const age = (s: Snapshot) => Date.now() - Date.parse(s.generatedAt);
 
 export async function invalidateSnapshot() {
@@ -48,21 +52,31 @@ export async function getSnapshot(opts: { force?: boolean } = {}): Promise<Snaps
     gs.__snapL1 = { snap: cached, syncedAt: gs.__snapL1?.syncedAt ?? Date.now() };
     return cached;
   }
-  const gotLock = await cacheKv.setNx(LOCK_KEY, '1', 40);
-  if (!gotLock && cached) return cached;
-  try {
-    const snap = await buildSnapshot();
-    const syncedAt = gs.__snapL1?.syncedAt ?? 0;
-    const sync = Date.now() - syncedAt >= SNAP_SYNC_MS;
-    gs.__snapL1 = { snap, syncedAt: sync ? Date.now() : syncedAt };
-    if (sync) await cacheKv.set(SNAP_KEY, snap, 7 * 24 * 3600);
-    return snap;
-  } catch (e) {
-    if (cached) return cached;
-    throw new Error(`snapshot build failed: ${errMsg(e)}`);
-  } finally {
-    if (gotLock) await cacheKv.del(LOCK_KEY);
-  }
+  // In-process singleflight: coalesce concurrent cold requests onto one buildSnapshot()
+  if (!opts.force && gs.__snapInFlight) return gs.__snapInFlight;
+
+  const lock = await acquireLock(cacheKv, LOCK_KEY, 45);
+  if (!lock.acquired && cached) return cached;
+
+  let run!: Promise<Snapshot>;
+  run = (async (): Promise<Snapshot> => {
+    try {
+      const snap = await buildSnapshot();
+      const syncedAt = gs.__snapL1?.syncedAt ?? 0;
+      const sync = Date.now() - syncedAt >= SNAP_SYNC_MS;
+      gs.__snapL1 = { snap, syncedAt: sync ? Date.now() : syncedAt };
+      if (sync) await cacheKv.set(SNAP_KEY, snap, 7 * 24 * 3600);
+      return snap;
+    } catch (e) {
+      if (cached) return cached;
+      throw new Error(`snapshot build failed: ${errMsg(e)}`);
+    } finally {
+      await lock.release();
+      if (gs.__snapInFlight === run) gs.__snapInFlight = undefined;
+    }
+  })();
+  gs.__snapInFlight = run;
+  return run;
 }
 
 /** Attach a short trend line to each board row from the history already loaded for the risk engine. */

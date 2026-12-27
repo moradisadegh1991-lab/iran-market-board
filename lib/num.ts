@@ -1,4 +1,5 @@
 // Parsing & formatting helpers (Persian digits, rial → toman, Tehran time)
+import { isIranHolidayIso } from './iran-holidays';
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
 const AR = '٠١٢٣٤٥٦٧٨٩';
@@ -85,8 +86,12 @@ export function tehranDate(d: Date = new Date()): string {
 
 export function lastExpectedClose(day: string, stock: boolean) {
   const d = new Date(day);
-  do { d.setUTCDate(d.getUTCDate() - 1); }
-  while (stock && (d.getUTCDay() === 4 || d.getUTCDay() === 5));
+  if (Number.isNaN(d.getTime())) return tehranDate();
+  let guard = 0;
+  do {
+    d.setUTCDate(d.getUTCDate() - 1);
+    guard++;
+  } while (stock && guard < 15 && (d.getUTCDay() === 4 || d.getUTCDay() === 5 || isIranHolidayIso(d.toISOString().slice(0, 10))));
   return d.toISOString().slice(0, 10);
 }
 
@@ -99,10 +104,11 @@ export function tehranClock(d: Date = new Date()): { weekday: number; minutes: n
   return { weekday: map[wd] ?? 0, minutes: h * 60 + m };
 }
 
-/** TSE trading day: Saturday..Wednesday */
+/** TSE trading day: Saturday..Wednesday, excluding official Iranian public holidays */
 export function isTseTradingDay(d: Date = new Date()): boolean {
   const { weekday } = tehranClock(d);
-  return weekday === 6 || weekday <= 3;
+  if (!(weekday === 6 || weekday <= 3)) return false;
+  return !isIranHolidayIso(tehranDate(d));
 }
 
 /** TSE session roughly 09:00–12:30 Tehran (+ buffer) */

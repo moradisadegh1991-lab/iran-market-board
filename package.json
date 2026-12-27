@@ -68,7 +68,9 @@
     "test:loan-installment": "tsx scripts/loan-installment-test.ts",
     "test:price-apis": "tsx scripts/price-apis-test.ts",
     "test:proactive": "tsx scripts/proactive-assistant-test.ts",
-    "test:quant": "tsx scripts/quant-engine-test.ts"
+    "test:quant": "tsx scripts/quant-engine-test.ts",
+    "test:m2": "tsx scripts/milestone2-test.ts",
+    "test:agents": "tsx scripts/eval/agent-eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
