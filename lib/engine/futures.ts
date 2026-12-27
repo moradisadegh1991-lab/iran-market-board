@@ -309,10 +309,15 @@ export function runFuturesTrend(bars: DailyBar[], btc: DailyBar[] | null, cfg: F
     if (!pos && want && wallet > cfg.capital * 0.01) {
       const v = vol.get(b.t);
       const share = FUT_EXPOSURE * (v ? Math.min(1, FUT_VOL_TARGET / v) : 1);
-      const margin = (wallet * share) / (cfg.sizing === 'exposure' ? lev : 1);
-      const o = openPosition({ id: `${cfg.sym}-${++n}`, sym: cfg.sym, side: want, lev, margin, price: b.c, at: b.t, fee });
-      pos = o.pos;
-      wallet -= margin + o.fee;
+      const rawMargin = (wallet * share) / (cfg.sizing === 'exposure' ? lev : 1);
+      // Cap margin so margin + opening fee never exceeds wallet (prevents negative wallet at high leverage)
+      const maxAffordableMargin = wallet / (1 + fee * lev);
+      const margin = Math.min(rawMargin, maxAffordableMargin * 0.999999);
+      if (margin > 0) {
+        const o = openPosition({ id: `${cfg.sym}-${++n}`, sym: cfg.sym, side: want, lev, margin, price: b.c, at: b.t, fee });
+        pos = o.pos;
+        wallet = Math.max(0, wallet - (margin + o.fee));
+      }
     }
     const eq = wallet + (pos ? Math.max(0, pos.margin + unrealised(pos, b.c)) : 0);
     if (eq < cfg.capital * 0.01) ruined = true;

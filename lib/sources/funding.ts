@@ -53,18 +53,20 @@ export async function okxFundingHistory(sym: string, from: number): Promise<Fund
 
 /** the single file inside a Binance archive zip (local header carries the sizes; deflate or stored) */
 export function unzipFirst(buf: Buffer): string {
-  if (buf.readUInt32LE(0) !== 0x04034b50) throw new Error('zip نامعتبر');
+  if (buf.length < 30 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error('zip نامعتبر');
   const method = buf.readUInt16LE(8);
+  if (method !== 0 && method !== 8) throw new Error('روش فشرده‌سازی zip پشتیبانی نمی‌شود');
   const size = buf.readUInt32LE(18);
   const start = 30 + buf.readUInt16LE(26) + buf.readUInt16LE(28);
+  if (size <= 0 || start > buf.length || start + size > buf.length) throw new Error('اندازه فایل zip نامعتبر است');
   const body = buf.subarray(start, start + size);
-  return (method === 8 ? inflateRawSync(body) : body).toString('utf8');
+  return (method === 8 ? inflateRawSync(body, { maxOutputLength: 32 * 1024 * 1024 }) : body).toString('utf8');
 }
 
-/** daily mean per-8h rate (sum of the day's settlements ÷ 3) for `months` ("YYYY-MM"); missing months skipped */
+/** daily mean per-8h rate for `months` ("YYYY-MM"); accounts for non-8h settlement intervals (4h/1h) */
 export async function binanceFundingDaily(sym: string, months: string[]): Promise<Map<number, number>> {
   const perp = binancePerp(sym);
-  const acc = new Map<number, number>();
+  const acc = new Map<number, { sum: number; count: number; intervalH: number }>();
   const DAY = 86_400_000;
   await Promise.all(
     months.map(async (ym) => {
@@ -73,17 +75,27 @@ export async function binanceFundingDaily(sym: string, months: string[]): Promis
         if (!r.ok) return;
         const csv = unzipFirst(Buffer.from(await r.arrayBuffer()));
         for (const line of csv.split('\n').slice(1)) {
-          const [t, , rate] = line.split(',');
+          const [t, ih, rate] = line.split(',');
           if (!t || !isNum(+t) || !isNum(+rate)) continue;
           const d = Math.floor(+t / DAY) * DAY;
-          acc.set(d, (acc.get(d) ?? 0) + +rate);
+          const intervalH = isNum(+ih) && +ih > 0 && +ih <= 24 ? +ih : 8;
+          const cur = acc.get(d) ?? { sum: 0, count: 0, intervalH };
+          cur.sum += +rate;
+          cur.count += 1;
+          cur.intervalH = intervalH;
+          acc.set(d, cur);
         }
       } catch {
         /* a missing month falls back to the base rate in the engine */
       }
     }),
   );
-  return new Map([...acc].map(([d, s]) => [d, s / 3]));
+  // Normalize daily mean per settlement to an equivalent 8-hour rate (3 settlements/day)
+  return new Map([...acc].map(([d, { sum, count, intervalH }]) => {
+    const expectedPerDay = Math.max(1, 24 / intervalH);
+    const meanPerSettlement = count > 0 ? sum / count : 0;
+    return [d, (meanPerSettlement * expectedPerDay) / 3];
+  }));
 }
 
 /** "YYYY-MM" for each full month in [from, to) */

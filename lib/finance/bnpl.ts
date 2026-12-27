@@ -40,6 +40,8 @@ export function effectiveAnnualPct(loanRial: number, monthly: number, months: nu
   };
   let lo = 0;
   let hi = 1;
+  // Expand upper bracket if extreme monthly interest exceeds 100%/mo
+  while (pv(hi) > loanRial && hi < 128) hi *= 2;
   for (let it = 0; it < 100; it++) {
     const mid = (lo + hi) / 2;
     if (pv(mid) > loanRial) lo = mid;
@@ -73,8 +75,8 @@ export function loanVsSave(inp: LoanInput): LoanVsSave {
   const M = installment(loan, inp.ratePct, n, inp.rateKind);
   const s = (1 + inp.saveYieldPct / 100) ** (1 / 12) - 1;
   const priceAt = (k: number) => inp.priceRial * (1 + inp.growthPct / 100) ** (k / 12);
-  const loanLeft = (inp.savedRial - down) * (1 + s) ** n;
-  // saving the same installment
+  const loanLeft = inp.savedRial >= down ? (inp.savedRial - down) * (1 + s) ** n : inp.savedRial - down;
+  // saving the same installment (extend loop past 120 months for long-term loans like housing)
   let bal = inp.savedRial;
   let buy: number | null = null;
   let leftAtN = 0;
@@ -82,7 +84,8 @@ export function loanVsSave(inp: LoanInput): LoanVsSave {
     buy = 0;
     bal -= priceAt(0);
   }
-  for (let k = 1; k <= 120; k++) {
+  const maxMonths = Math.max(120, n);
+  for (let k = 1; k <= maxMonths; k++) {
     bal = bal * (1 + s) + M;
     if (buy === null && bal >= priceAt(k)) {
       buy = k;

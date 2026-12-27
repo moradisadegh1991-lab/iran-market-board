@@ -132,12 +132,21 @@ export default function BrokerDeskView() {
   })();
 
   const [capital, setCapital] = useState<number>(defaultCap);
+  const [capTouched, setCapTouched] = useState(false);
   const [riskPct, setRiskPct] = useState<number>(2);
+  const [adminSecret, setAdminSecret] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const [payload, setPayload] = useState<BrokerPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+
+  // Sync capital once book hydrates from localStorage if user has not manually chosen a chip
+  useEffect(() => {
+    if (!capTouched && book && defaultCap !== capital) {
+      setCapital(defaultCap);
+    }
+  }, [book, defaultCap, capTouched, capital]);
 
   const load = useCallback(async (cap: number, rsk: number) => {
     setBusy(true);
@@ -159,13 +168,17 @@ export default function BrokerDeskView() {
   }, [capital, riskPct, load]);
 
   async function postAction(body: Record<string, unknown>, msg?: string) {
+    if (!adminSecret.trim()) {
+      setErr('برای ثبت/بستن معامله مجازی و آموزش مدل روی سرور، رمز مدیر (ADMIN_SECRET) را وارد کنید.');
+      return;
+    }
     setBusy(true);
     setErr(null);
     setNote(null);
     try {
       const res = await fetch(api('/api/broker'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret.trim() },
         body: JSON.stringify({ ...body, capitalToman: capital, riskPct }),
       });
       const j = (await res.json()) as BrokerPayload & { error?: string };
@@ -203,11 +216,22 @@ export default function BrokerDeskView() {
             <span className="broker-ctrl-label">سرمایه مبنای پیشنهاد (تومان)</span>
             <div className="broker-chips">
               {CAPITALS.map((c) => (
-                <button key={c} type="button" className={capital === c ? 'on' : ''} onClick={() => setCapital(c)}>
+                <button key={c} type="button" className={capital === c ? 'on' : ''} onClick={() => { setCapTouched(true); setCapital(c); }}>
                   {fmtInt(c / 1_000_000)} م
                 </button>
               ))}
             </div>
+          </div>
+          <div>
+            <span className="broker-ctrl-label">رمز مدیر (فقط برای ثبت/بستن معامله)</span>
+            <input
+              type="password"
+              value={adminSecret}
+              onChange={(e) => setAdminSecret(e.target.value)}
+              placeholder="ADMIN_SECRET"
+              autoComplete="off"
+              style={{ maxWidth: 180, fontSize: 12, padding: '6px 10px', borderRadius: 10 }}
+            />
           </div>
           <div>
             <span className="broker-ctrl-label">حداکثر ریسک هر معامله</span>

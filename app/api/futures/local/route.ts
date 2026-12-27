@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     const now = Date.now();
     if (action === 'create') return reply(createAccount(Number(body?.capital), now));
 
-    let a = saneAccount(body?.account);
+    let a = saneAccount(body?.account, KNOWN);
     const order = body?.order;
     const extra: string[] = [];
     if (action === 'open') {

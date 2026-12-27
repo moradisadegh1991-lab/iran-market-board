@@ -54,7 +54,8 @@ function Advisor({ d }: { d: FinanceData }) {
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setSecret(lsGet(SECRET_KEY) ?? '');
+    // Purge legacy plaintext secret from localStorage (secret stays in memory only)
+    lsSet(SECRET_KEY, null);
     try {
       const saved = JSON.parse(lsGet(CHAT_KEY) ?? '[]');
       if (Array.isArray(saved)) setTurns(saved.filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string'));
@@ -82,8 +83,7 @@ function Advisor({ d }: { d: FinanceData }) {
   async function ask(text: string) {
     const q = text.trim();
     if (!q || busy) return;
-    if (!secret.trim()) return setErr('رمز مشاور را وارد کنید (همان ADVISOR_SECRET یا ADMIN_SECRET در Vercel).');
-    lsSet(SECRET_KEY, secret.trim());
+    if (!secret.trim()) return setErr('رمز مشاور را وارد کنید (ADVISOR_SECRET روی سرور).');
     // a failed or cut-off previous answer must not leave two user turns in a row
     const history = turns.length && turns[turns.length - 1].role === 'user' ? turns.slice(0, -1) : turns;
     const next: Turn[] = [...history, { role: 'user' as const, content: q }].slice(-19);
@@ -115,11 +115,15 @@ function Advisor({ d }: { d: FinanceData }) {
         setTurns([...next, { role: 'assistant' as const, content: acc }]);
       }
       if (!acc.trim()) throw new Error('پاسخی برنگشت.');
+      if (acc.trimStart().startsWith('⚠️ خطا در ارتباط با مشاور:')) {
+        throw new Error(acc.replace(/^⚠️\s*خطا در ارتباط با مشاور:\s*/u, '').trim());
+      }
     } catch (e) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
       setErr(aborted ? null : e instanceof Error ? e.message : String(e));
-      // keep a partial answer; drop the empty bubble
-      setTurns(acc.trim() ? [...next, { role: 'assistant' as const, content: acc + (aborted ? '\n\n(متوقف شد)' : '') }] : next);
+      // Do not persist streamed error messages back into chat history
+      const cleanAcc = acc.replace(/\n*⚠️\s*خطا در ارتباط با مشاور:[\s\S]*$/u, '').trim();
+      setTurns(cleanAcc ? [...next, { role: 'assistant' as const, content: cleanAcc + (aborted ? '\n\n(متوقف شد)' : '') }] : next);
     } finally {
       setBusy(false);
       abort.current = null;

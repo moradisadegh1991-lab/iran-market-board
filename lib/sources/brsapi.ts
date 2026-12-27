@@ -11,15 +11,24 @@ async function fetchBrs(path: string, params: URLSearchParams, timeoutMs: number
   return fetchJson(url.toString(), { timeoutMs, retries: suppliedKey ? 0 : 1 });
 }
 
-export const fetchBrsIndex = (key?: string) =>
-  fetchBrs('/Tsetmc/Index.php', new URLSearchParams({ type: '1' }), 15_000, key);
+export async function fetchBrsIndex(key?: string) {
+  const json = await fetchBrs('/Tsetmc/Index.php', new URLSearchParams({ type: '1' }), 15_000, key);
+  if (!parseBrsIndex(json)) throw new Error('BrsApi: empty or invalid index payload');
+  return json;
+}
 
-export const fetchBrsSymbols = (key?: string) =>
-  fetchBrs('/Tsetmc/AllSymbols.php', new URLSearchParams(process.env.BRSAPI_SYMBOLS_QUERY), key ? 15_000 : 25_000, key);
+export async function fetchBrsSymbols(key?: string) {
+  const json = await fetchBrs('/Tsetmc/AllSymbols.php', new URLSearchParams(process.env.BRSAPI_SYMBOLS_QUERY), key ? 15_000 : 25_000, key);
+  if (!parseBrsSymbols(json).length) throw new Error('BrsApi: empty or invalid symbols payload');
+  return json;
+}
 
 /** Free Market_CGCC feed, including the USDT quote. */
-export const fetchBrsGoldCurrency = () =>
-  fetchBrs('/Market/Gold_Currency.php', new URLSearchParams(), 15_000);
+export async function fetchBrsGoldCurrency() {
+  const json = await fetchBrs('/Market/Gold_Currency.php', new URLSearchParams(), 15_000);
+  if (!parseBrsMarketBook(json).length) throw new Error('BrsApi: empty gold/currency payload');
+  return json;
+}
 
 export interface BrsMarketItem {
   symbol: string;
@@ -47,12 +56,13 @@ export function parseBrsMarketBook(json: any): BrsMarketItem[] {
     if (!symbol || !isNum(price) || price <= 0 || seen.has(symbol)) return;
     seen.add(symbol);
     const unit = pick(o, ['unit']);
+    const cp = num(pick(o, ['change_percent', 'percent', 'dp']));
     out.push({
       symbol,
       name: String(pick(o, ['name', 'name_fa', 'title', 'name_en']) ?? symbol),
       price,
       unit: typeof unit === 'string' && unit.trim() ? unit.trim() : null,
-      changePct: num(pick(o, ['change_percent', 'percent', 'dp'])),
+      changePct: isNum(cp) ? cp : null,
       group,
     });
   };
@@ -94,7 +104,11 @@ export function parseBrsTetherRial(json: any, usdRial: number | null): { price: 
   if (!isNum(raw) || raw <= 0) return null;
   const changePct = num(pick(item, ['change_percent', 'percent', 'change', 'dp', 'change_value']));
 
-  if (!isNum(usdRial) || usdRial <= 0) return { price: raw, changePct: isNum(changePct) ? changePct : null }; // can't sanity-check, best effort
+  if (!isNum(usdRial) || usdRial <= 0) {
+    const unitStr = String(pick(item, ['unit']) ?? '');
+    const inRial = /ریال/.test(unitStr) ? raw : /تومان/.test(unitStr) ? raw * 10 : raw < 500_000 ? raw * 10 : raw;
+    return { price: inRial, changePct: isNum(changePct) ? changePct : null };
+  }
   const candidates = [raw, raw * 10, raw / 10]; // unit could be Toman, Rial, or (unlikely) something else
   const best = candidates.find((c) => c >= usdRial * 0.5 && c <= usdRial * 1.6);
   return best ? { price: best, changePct: isNum(changePct) ? changePct : null } : null;

@@ -12,6 +12,7 @@
 //   7. Asset-specific: part of a positive coin/gold bubble is assumed to deflate in the worst case.
 // "Worst" = 5th percentile (only 5% of outcomes lower), "best" = 95th percentile, "base" = median.
 import { clamp, fmtInt, fmtPct, fmtPrice, isNum } from '@/lib/num';
+import { bubbleDeflationLogReturn } from '@/lib/quant/fees';
 import type { AssetScenario, HorizonKey, ScenarioGroup, ScenarioRow } from '@/lib/types';
 import { autocorr1, cornishFisher, ewmaVol, logReturns, mean, median, moments, quantile, rsi, sma, std, varianceRatio } from './stats';
 
@@ -116,7 +117,7 @@ export function buildScenario(inp: ScenarioInput): AssetScenario {
       mid = (1 - w) * mid + w * clamp(median(roll), mu * n - sdN, mu * n + sdN);
     }
     if (isNum(inp.bubblePct) && inp.bubblePct > 2 && h.days >= 30) {
-      lo += Math.log(1 - 0.5 * (inp.bubblePct / 100) * Math.min(1, h.days / 180));
+      lo += bubbleDeflationLogReturn(inp.bubblePct, 0.5 * Math.min(1, h.days / 180));
     }
     lo = Math.min(lo, mid - 1e-4);
     hi = Math.max(hi, mid + 1e-4);

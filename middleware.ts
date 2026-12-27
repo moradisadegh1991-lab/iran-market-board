@@ -45,8 +45,7 @@ export function middleware(req: NextRequest) {
   if (pathname === '/api/settings/arvan' || pathname === '/api/broker') {
     const origin = req.headers.get('origin') ?? '';
     if (['https://localhost', 'http://localhost', 'capacitor://localhost'].includes(origin)) {
-      const allowHeaders =
-        pathname === '/api/settings/arvan' ? 'Content-Type, x-admin-secret' : 'Content-Type';
+      const allowHeaders = 'Content-Type, x-admin-secret';
       const headers = {
         'Access-Control-Allow-Origin': origin,
         Vary: 'Origin',

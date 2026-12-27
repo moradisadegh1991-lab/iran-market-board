@@ -29,9 +29,9 @@ html[data-theme='dark'] {
   --muted: #9e938c;
   --line: rgba(255, 255, 255, 0.11);
   --line-soft: rgba(255, 255, 255, 0.06);
-  --lapis: #1e293b;
-  --lapis-2: #283548;
-  --lapis-line: rgba(255, 255, 255, 0.12);
+  --lapis: #e2e8f0;
+  --lapis-2: #334155;
+  --lapis-line: rgba(255, 255, 255, 0.16);
   --teal: #2dd4bf;
   --teal-soft: rgba(45, 212, 191, 0.14);
   --up: #34d399;
@@ -362,6 +362,45 @@ html[data-theme='dark'] .search { background: #211b19; color: var(--ink); border
   width: 100%;
   overflow: visible;
   align-items: center;
+}
+
+@media (max-height: 980px) {
+  .gs-shell.is-collapsed .gs-scroll {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+}
+
+/* Dark-mode readability overrides for hardcoded light surfaces in finance.css */
+html[data-theme='dark'] .fin-bubble.assistant,
+html[data-theme='dark'] .fin-json,
+html[data-theme='dark'] .fin-kpis.tight .fin-stat,
+html[data-theme='dark'] .fin-card .fin-disclosure .fin-form {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+}
+html[data-theme='dark'] .fin-list > li.overdue {
+  background: rgba(251, 113, 133, 0.14);
+  border-color: rgba(251, 113, 133, 0.35);
+}
+html[data-theme='dark'] .broker-journal li,
+html[data-theme='dark'] .loan-match-box {
+  background: rgba(45, 212, 191, 0.1);
+  border-color: rgba(45, 212, 191, 0.28);
+  color: var(--ink);
+}
+html[data-theme='dark'] .proactive-banner {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #e0f2fe;
+}
+html[data-theme='dark'] .seg button[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+@media print {
+  .gs-shell, .gs-backdrop, .voice-fab { display: none !important; }
 }
 
 .gs-section {

@@ -37,6 +37,7 @@ const RISK_KEY: Record<string, RiskAssetKey> = {
   gbp: 'usd',
   try: 'usd',
   usdt: 'usdt',
+  silver: 'silver',
   btc: 'btc',
   eth: 'eth',
 };
@@ -288,7 +289,27 @@ export async function analyzeHoldings(
         if (!cache.has(k)) {
           try {
             const s = buildSeries(inp, k);
-            cache.set(k, s.dates.length ? { dates: s.dates, prices: s.prices } : null);
+            if (!s.dates.length) {
+              cache.set(k, null);
+            } else if (k === 'btc' || k === 'eth') {
+              // Convert USD crypto series to Toman using historical USDT/USD Rial rate so judgeEntry compares Toman vs Toman
+              const fx = buildSeries(inp, 'usdt');
+              const fxMap = new Map(fx.dates.map((d, i) => [d, fx.prices[i]]));
+              const fallbackFx = fx.prices.at(-1) ?? null;
+              const dates: string[] = [];
+              const prices: number[] = [];
+              for (let i = 0; i < s.dates.length; i++) {
+                const rateRial = fxMap.get(s.dates[i]) ?? fallbackFx;
+                if (isNum(rateRial) && rateRial > 0) {
+                  dates.push(s.dates[i]);
+                  prices.push((s.prices[i] * rateRial) / 10);
+                }
+              }
+              cache.set(k, dates.length ? { dates, prices } : null);
+            } else {
+              // Rial series (g18, coin, usd, usdt, silver) → convert to Toman (/ 10) to match buyUnitPriceToman
+              cache.set(k, { dates: s.dates, prices: s.prices.map((p) => p / 10) });
+            }
           } catch {
             cache.set(k, null);
           }

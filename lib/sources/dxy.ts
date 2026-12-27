@@ -11,9 +11,12 @@ export function parseDxyYahoo(json: unknown): Quote | null {
   const closes = (res.indicators?.quote?.[0]?.close ?? [])
     .map((v) => num(v))
     .filter((v): v is number => isNum(v) && v > 50 && v < 200);
-  const price = num(meta.regularMarketPrice) ?? closes.at(-1) ?? null;
+  const rmp = num(meta.regularMarketPrice);
+  const price = isNum(rmp) ? rmp : (closes.at(-1) ?? null);
   if (!isNum(price) || price <= 50 || price >= 200) return null;
-  const prev = num(meta.chartPreviousClose) ?? num(meta.previousClose) ?? (closes.length >= 2 ? closes[closes.length - 2] : null);
+  const cpc = num(meta.chartPreviousClose);
+  const pc = num(meta.previousClose);
+  const prev = isNum(cpc) ? cpc : isNum(pc) ? pc : (closes.length >= 2 ? closes[closes.length - 2] : null);
   const changePct = isNum(prev) && prev > 0 ? ((price / prev) - 1) * 100 : null;
   return { price, changePct };
 }

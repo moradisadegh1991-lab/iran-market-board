@@ -87,8 +87,10 @@ export function parseShakhesbanStocks(html: string): TseSymbol[] {
     const finalChg = num(q.final_change_pct);
     const lastChg = num(q.change_pct);
     const shares = num(q.share_count);
-    const tval = num(q.value) ?? 0;
-    const mv = isNum(shares) && shares > 0 && isNum(close ?? last) ? shares * (close ?? last)! : null;
+    const tvalRaw = num(q.value);
+    const tval = isNum(tvalRaw) ? tvalRaw : 0;
+    const refPrice = isNum(close) ? close : last;
+    const mv = isNum(shares) && shares > 0 && isNum(refPrice) ? shares * refPrice : null;
     const pe = num(q.tsetmc_pe);
     const eps = num(q.tsetmc_eps);
     const maxAllowed = num(q.price_max_allowed);
@@ -135,8 +137,12 @@ export function readStockArchive(html: string, symbol: string, today = tehranDat
   if (canonical !== archiveUrl(symbol)) throw new Error('Stock archive symbol mismatch');
   const chunks: string[] = [];
   for (const match of html.matchAll(/<script>self\.__next_f\.push\(([^<]+?)\)<\/script>/g)) {
-    const item = JSON.parse(match[1]);
-    if (item[0] === 1 && typeof item[1] === 'string') chunks.push(item[1]);
+    try {
+      const item = JSON.parse(match[1]);
+      if (item[0] === 1 && typeof item[1] === 'string') chunks.push(item[1]);
+    } catch {
+      // skip non-JSON flight chunks
+    }
   }
   const table = /"rows":\s*(\[\s*\{\s*"trade_date":[^\]]+\])/.exec(chunks.join(''));
   if (!table) throw new Error('Stock archive table missing');

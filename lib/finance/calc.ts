@@ -396,15 +396,18 @@ export function monthForecast(d: FinanceData, m: JMonth, today: Iso): MonthForec
     incomeBasis = 'average';
   }
 
-  // everyday spending: expenses that are not an installment/bill/cheque payment, over the last 90 days
+  // everyday spending: PERSONAL expenses (excluding business accounts) that are not an installment/bill/cheque payment, over the last 90 days
+  const biz = bizAccountIds(d);
   const start = addDays(today, -89);
-  const dated = d.txns.filter((t) => t.kind === 'expense' && t.date <= today).map((t) => t.date);
+  const dated = d.txns.filter((t) => personalSide(t, biz)?.kind === 'expense' && t.date <= today).map((t) => t.date);
   let everydayRial = 0;
   if (dated.length && !past) {
     const first = dated.reduce((a, b) => (a < b ? a : b));
     const s0 = first > start ? first : start;
     const basisDays = Math.max(30, daysBetween(s0, today) + 1);
-    const everyday = d.txns.filter((t) => t.kind === 'expense' && !t.link && t.date >= s0 && t.date <= today).reduce((s, t) => s + t.amountRial, 0);
+    const everyday = d.txns
+      .filter((t) => personalSide(t, biz)?.kind === 'expense' && !t.link && t.date >= s0 && t.date <= today)
+      .reduce((s, t) => s + t.amountRial, 0);
     const daysLeft = today < from ? daysBetween(from, to) + 1 : Math.max(0, daysBetween(today, to));
     everydayRial = (everyday / basisDays) * daysLeft;
   }
@@ -540,19 +543,21 @@ export interface GoalPlan {
 }
 
 export function goalPlan(g: Goal, today: Iso, inflationPct: number, safeYieldPct: number): GoalPlan {
+  const safeInf = Math.max(-99, Number.isFinite(inflationPct) ? inflationPct : 0);
+  const safeYield = Math.max(-99, Number.isFinite(safeYieldPct) ? safeYieldPct : 0);
   const monthsLeft = Math.max(0, daysBetween(today, g.targetDate) / 30.44);
   const years = monthsLeft / 12;
-  const futureTargetRial = g.inflationAdjust ? g.targetRial * (1 + inflationPct / 100) ** years : g.targetRial;
+  const futureTargetRial = g.inflationAdjust ? g.targetRial * (1 + safeInf / 100) ** years : g.targetRial;
   const gap = Math.max(0, futureTargetRial - g.savedRial);
   const n = Math.max(monthsLeft, 1e-9);
   const monthlyNoReturnRial = monthsLeft >= 1 ? gap / n : gap;
-  const m = (1 + safeYieldPct / 100) ** (1 / 12) - 1;
+  const m = (1 + safeYield / 100) ** (1 / 12) - 1;
   let monthlyAtSafeYieldRial: number;
   if (monthsLeft < 1) monthlyAtSafeYieldRial = gap;
   else {
     const grownSaved = g.savedRial * (1 + m) ** n;
     const rest = Math.max(0, futureTargetRial - grownSaved);
-    monthlyAtSafeYieldRial = m > 0 ? (rest * m) / ((1 + m) ** n - 1) : rest / n;
+    monthlyAtSafeYieldRial = Math.abs(m) > 1e-9 ? (rest * m) / ((1 + m) ** n - 1) : rest / n;
   }
   return {
     monthsLeft,
@@ -560,7 +565,7 @@ export function goalPlan(g: Goal, today: Iso, inflationPct: number, safeYieldPct
     progressPct: futureTargetRial > 0 ? Math.min(100, (g.savedRial / futureTargetRial) * 100) : 100,
     monthlyNoReturnRial,
     monthlyAtSafeYieldRial,
-    realSafeYieldPct: ((1 + safeYieldPct / 100) / (1 + inflationPct / 100) - 1) * 100,
+    realSafeYieldPct: ((1 + safeYield / 100) / (1 + safeInf / 100) - 1) * 100,
     reached: g.savedRial >= futureTargetRial,
   };
 }
@@ -605,10 +610,12 @@ export function health(d: FinanceData, items: PriceItem[], today: Iso): Health {
 // ── simple calculators (tools page) ────────────────────────────────────────
 
 /** What `amount` today is worth in today's money after `years` at `inflationPct`. */
-export const realValue = (amount: number, years: number, inflationPct: number) => amount / (1 + inflationPct / 100) ** years;
+export const realValue = (amount: number, years: number, inflationPct: number) =>
+  amount / (1 + Math.max(-99, Number.isFinite(inflationPct) ? inflationPct : 0) / 100) ** years;
 
 /** Real (inflation-adjusted) annual return, percent — the number that says whether a choice beat inflation. */
-export const realReturnPct = (nominalPct: number, inflationPct: number) => ((1 + nominalPct / 100) / (1 + inflationPct / 100) - 1) * 100;
+export const realReturnPct = (nominalPct: number, inflationPct: number) =>
+  ((1 + nominalPct / 100) / (1 + Math.max(-99, Number.isFinite(inflationPct) ? inflationPct : 0) / 100) - 1) * 100;
 
 // ── advisor summary (the ONLY thing that leaves the device) ────────────────
 

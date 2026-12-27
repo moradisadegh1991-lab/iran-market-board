@@ -584,19 +584,21 @@ export default function Assistant({
     const d = dataRef.current;
     if (!d || !alts.length) return;
     const now = Date.now();
+    // Guard against mixed/negated confirmations like «آره ولی نه» or «باشه بعداً»
+    const hasNegation = /(?:^|\s)(نه|نخیر|خیر|ولی نه|اما نه|بعدا|بعداً|لغو|کنسل|نمیخوام|نمی خوام|ولش|بیخیال|بی خیال)(?:\s|$)/i;
     // an offer waiting for «بله»
     if (pendingRef.current) {
       const c0 = alts[0].trim();
+      if (hasNegation.test(c0)) return act(false, c0);
       if (/^(بله|بلی|آره|اره|باشه|اوکی|ok|yes|حتما|بذار|بزار|بزن|باز کن|برو)( |$)/i.test(c0)) return act(true, c0);
-      if (/^(نه|نخیر|خیر|نمیخوام|نمی خوام|ولش|بیخیال)( |$)/.test(c0)) return act(false, c0);
       pendingRef.current = null;
       setPending(null);
     }
     // a multi-transaction batch waiting for «بله»
     if (batchRef.current?.length) {
       const c0 = alts[0].trim();
+      if (hasNegation.test(c0)) return cancelBatch(c0);
       if (/^(بله|بلی|آره|اره|باشه|اوکی|ok|yes|حتما|ثبت کن|همه رو ثبت کن|بزن)( |$)/i.test(c0)) return commitBatch(c0);
-      if (/^(نه|نخیر|خیر|لغو|کنسل|بیخیال|بی خیال)( |$)/.test(c0)) return cancelBatch(c0);
       setBatchState(null);
     }
     const bcur = flowRef.current && !flowRef.current.st.done ? flowRef.current : null;

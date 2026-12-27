@@ -123,7 +123,17 @@ async function buildSnapshot(): Promise<Snapshot> {
   const brsIdx = isRecentSource(idxR.status, tseTtl * 3) ? parseBrsIndex(idxR.data) : null;
   const idx = brsIdx ?? (tgjuRecent && tg.tse ? { value: tg.tse.price, changePct: tg.tse.changePct } : null);
   const brsSymbols = symR.data ? parseBrsSymbols(symR.data) : null;
-  const symbols = brsSymbols?.length ? brsSymbols : (shakhesbanR.data?.length ? shakhesbanR.data : null);
+  const brsSymbolsFresh = isRecentSource(symR.status, tseTtl * 3) && !!brsSymbols?.length;
+  const shakhesbanFresh = isRecentSource(shakhesbanR.status, tseTtl * 3) && !!shakhesbanR.data?.length;
+  const symbols = brsSymbolsFresh
+    ? brsSymbols
+    : shakhesbanFresh
+      ? shakhesbanR.data!
+      : brsSymbols?.length
+        ? brsSymbols
+        : shakhesbanR.data?.length
+          ? shakhesbanR.data
+          : null;
 
   const usdR = tg.usd?.price ?? null; // rial
   const brsTether = isRecentSource(gcR.status) ? parseBrsTetherRial(gcR.data, usdR) : null;
@@ -173,7 +183,7 @@ async function buildSnapshot(): Promise<Snapshot> {
     { key: 'rob', label: 'ربع سکه', price: rialToToman(tg.rob?.price) || null, unit: 'toman', changePct: tg.rob?.changePct ?? null, note: isNum(robBubblePct) ? `حباب ${fmtPct(robBubblePct, 1, false)}` : undefined },
     { key: 'g18', label: 'طلای ۱۸ عیار (گرم)', price: rialToToman(tg.g18?.price) || null, unit: 'toman', changePct: tg.g18?.changePct ?? null, note: isNum(g18BubblePct) ? `حباب ${fmtPct(g18BubblePct, 1, false)}` : undefined },
     { key: 'silver', label: 'نقره ۹۹۹ (گرم)', price: rialToToman(tg.silver?.price) || null, unit: 'toman', changePct: tg.silver?.changePct ?? null, note: isNum(silverBubblePct) ? `حباب ${fmtPct(silverBubblePct, 1, false)}` : undefined },
-    { key: 'ons', label: 'انس جهانی طلا', price: ons, unit: 'usd', changePct: tg.ons?.changePct ?? null },
+    { key: 'ons', label: 'انس جهانی طلا', price: ons, unit: 'usd', changePct: goldOunce.source === 'Gold API' ? null : (tg.ons?.changePct ?? null) },
     { key: 'silverOns', label: 'انس جهانی نقره', price: silverOns, unit: 'usd', changePct: useGoldApiSilver ? null : tg.silverOns?.changePct ?? null, note: useGoldApiSilver ? 'Gold API' : undefined },
     { key: 'btc', label: 'بیت‌کوین', price: btcUsd, unit: 'usd', changePct: cgFind('bitcoin')?.price_change_percentage_24h_in_currency ?? localCrypto?.btcUsdt?.changePct ?? null },
     { key: 'eth', label: 'اتریوم', price: ethUsd, unit: 'usd', changePct: cgFind('ethereum')?.price_change_percentage_24h_in_currency ?? localCrypto?.ethUsdt?.changePct ?? null },
@@ -231,7 +241,15 @@ async function buildSnapshot(): Promise<Snapshot> {
     await saveDaily(daily);
     await cacheKv.set('hist:daily:lastWrite', Date.now());
   }
-  await recordIntraday(now.getTime(), { ...livePoint, tse: isTseSessionOpen(now) ? idx?.value : null });
+  const cgRecent = isRecentSource(cgR.status, 900);
+  const freshIntraday = {
+    ...freshMetalPoint,
+    usdt: tether ? usdtR : null,
+    btc: cgRecent || localCrypto ? btcUsd : null,
+    eth: cgRecent || localCrypto ? ethUsd : null,
+    tse: isTseSessionOpen(now) ? idx?.value : null,
+  };
+  await recordIntraday(now.getTime(), freshIntraday);
 
   const tseStore = await loadTse();
   if (symbols && isTseTradingDay(now)) {
@@ -250,19 +268,22 @@ async function buildSnapshot(): Promise<Snapshot> {
     indexItem.asOf = lastIndexDate;
     indexItem.note = `پایانی ${inputs.tseVia ?? ''}، ${isoToJalaliLabel(lastIndexDate)}`;
   }
+  // Reuse already-normalized board prices (already converted to Toman with lastClose fallback) so
+  // scenario anchors never fall back to raw Rial series (prevents 10x scenario target inflation).
+  const itemPrice = (k: string) => items.find((x) => x.key === k)?.price ?? null;
   const defs: { key: RiskAssetKey; label: string; unit: AssetRisk['unit']; price: number | null; addOn?: number; hidden?: boolean }[] = [
-    { key: 'usd', label: 'دلار آزاد', unit: 'toman', price: rialToToman(usdR) || null },
-    { key: 'usdt', label: 'تتر', unit: 'toman', price: rialToToman(usdtR) || null },
-    { key: 'g18', label: 'طلای ۱۸', unit: 'toman', price: rialToToman(tg.g18?.price) || null, addOn: isNum(g18BubblePct) ? clamp(g18BubblePct * 1.5, -8, 12) : 0 },
-    { key: 'coin', label: 'سکه امامی', unit: 'toman', price: rialToToman(tg.coin?.price) || null, addOn: isNum(coinBubblePct) ? clamp(coinBubblePct * 1.5, -10, 15) : 0 },
-    { key: 'nim', label: 'نیم سکه', unit: 'toman', price: rialToToman(tg.nim?.price) || null, addOn: isNum(nimBubblePct) ? clamp(nimBubblePct * 1.5, -10, 18) : 0 },
-    { key: 'rob', label: 'ربع سکه', unit: 'toman', price: rialToToman(tg.rob?.price) || null, addOn: isNum(robBubblePct) ? clamp(robBubblePct * 1.5, -10, 22) : 0 },
-    { key: 'silver', label: 'نقره ۹۹۹', unit: 'toman', price: rialToToman(tg.silver?.price) || null, addOn: isNum(silverBubblePct) ? clamp(silverBubblePct * 1.5, -8, 12) : 0 },
-    { key: 'ons', label: 'انس جهانی طلا', unit: 'usd', price: ons },
-    { key: 'silverOns', label: 'انس جهانی نقره', unit: 'usd', price: silverOns },
-    { key: 'btc', label: 'بیت‌کوین', unit: 'usd', price: btcUsd },
-    { key: 'eth', label: 'اتریوم', unit: 'usd', price: ethUsd },
-    { key: 'tse', label: 'شاخص کل بورس', unit: 'point', price: idx?.value ?? null },
+    { key: 'usd', label: 'دلار آزاد', unit: 'toman', price: itemPrice('usd') },
+    { key: 'usdt', label: 'تتر', unit: 'toman', price: itemPrice('usdt') },
+    { key: 'g18', label: 'طلای ۱۸', unit: 'toman', price: itemPrice('g18'), addOn: isNum(g18BubblePct) ? clamp(g18BubblePct * 1.5, -8, 12) : 0 },
+    { key: 'coin', label: 'سکه امامی', unit: 'toman', price: itemPrice('coin'), addOn: isNum(coinBubblePct) ? clamp(coinBubblePct * 1.5, -10, 15) : 0 },
+    { key: 'nim', label: 'نیم سکه', unit: 'toman', price: itemPrice('nim'), addOn: isNum(nimBubblePct) ? clamp(nimBubblePct * 1.5, -10, 18) : 0 },
+    { key: 'rob', label: 'ربع سکه', unit: 'toman', price: itemPrice('rob'), addOn: isNum(robBubblePct) ? clamp(robBubblePct * 1.5, -10, 22) : 0 },
+    { key: 'silver', label: 'نقره ۹۹۹', unit: 'toman', price: itemPrice('silver'), addOn: isNum(silverBubblePct) ? clamp(silverBubblePct * 1.5, -8, 12) : 0 },
+    { key: 'ons', label: 'انس جهانی طلا', unit: 'usd', price: itemPrice('ons') },
+    { key: 'silverOns', label: 'انس جهانی نقره', unit: 'usd', price: itemPrice('silverOns') },
+    { key: 'btc', label: 'بیت‌کوین', unit: 'usd', price: itemPrice('btc') },
+    { key: 'eth', label: 'اتریوم', unit: 'usd', price: itemPrice('eth') },
+    { key: 'tse', label: 'شاخص کل بورس', unit: 'point', price: itemPrice('tse') },
     { key: 'btc_irt', label: 'بیت‌کوین (تومانی)', unit: 'toman', price: null, hidden: true },
   ];
   const seriesByKey = new Map(defs.map((d) => [d.key, buildSeries(inputs, d.key)]));

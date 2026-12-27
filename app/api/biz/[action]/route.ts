@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { clientIp } from '@/lib/auth';
 import { getCatalog, publish, pull, refState, setRefStatus, submit, unpublish, waitingTimes } from '@/lib/biz/server';
 import { botUsername, tellCustomer } from '@/lib/telegram/biz';
 
@@ -9,8 +10,8 @@ import { botUsername, tellCustomer } from '@/lib/telegram/biz';
  */
 export const dynamic = 'force-dynamic';
 
+const MAX_BODY_BYTES = 400_000;
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const ipOf = (req: Request) => req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || 'local';
 const out = (r: { ok: boolean; status?: number } & Record<string, unknown>) => {
   const { status, ...rest } = r;
   return json(rest, r.ok ? 200 : (status as number) || 400);
@@ -36,14 +37,24 @@ export async function GET(req: Request, ctx: { params: Promise<{ action: string 
 
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || typeof body !== 'object') return json({ ok: false, error: 'بدنه نامعتبر است.' }, 400);
-  if (JSON.stringify(body).length > 400_000) return json({ ok: false, error: 'خیلی بزرگ است.' }, 413);
+  const cl = Number(req.headers.get('content-length') ?? 0);
+  if (Number.isFinite(cl) && cl > MAX_BODY_BYTES) return json({ ok: false, error: 'خیلی بزرگ است.' }, 413);
+  const raw = await req.text().catch(() => '');
+  if (raw.length > MAX_BODY_BYTES) return json({ ok: false, error: 'خیلی بزرگ است.' }, 413);
+  let body: Record<string, unknown> | null = null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+  } catch {
+    body = null;
+  }
+  if (!body) return json({ ok: false, error: 'بدنه نامعتبر است.' }, 400);
   const slug = String(body.slug ?? '').toLowerCase();
   const now = Date.now();
+  const ip = clientIp(req);
   switch (action) {
     case 'publish': {
-      const r = await publish(slug, body.token, body.catalog, now);
+      const r = await publish(slug, body.token, body.catalog, now, ip);
       return out(r.ok ? { ...r, bot: await botUsername() } : r);
     }
     case 'unpublish':
@@ -61,7 +72,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ action: string
     }
     case 'order':
     case 'book': {
-      const r = await submit(slug, action === 'order' ? 'order' : 'booking', body, 'web', ipOf(req), now);
+      const r = await submit(slug, action === 'order' ? 'order' : 'booking', body, 'web', ip, now);
       return out(r.ok ? { ok: true, id: r.id } : r);
     }
   }

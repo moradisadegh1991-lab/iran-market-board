@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { advisorSecret } from '@/lib/advisor';
+import { safeEqual } from '@/lib/auth';
 import { analystChart, validAnalystAsset } from '@/lib/analyst-data';
 import { resolveArvanConfig } from '@/lib/arvan-settings';
 import { chartFacts, explainChart } from '@/lib/arvan-chart';
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   const config = await resolveArvanConfig().catch(() => null);
   const secret = advisorSecret();
   if (!config || !secret) return json({ error: 'اتصال مدل آروان در تنظیمات سرور کامل نشده است.' }, 503);
-  if (req.headers.get('x-advisor-secret') !== secret) return json({ error: 'رمز مشاور پذیرفته نشد.' }, 403);
+  if (!safeEqual(req.headers.get('x-advisor-secret'), secret)) return json({ error: 'رمز مشاور پذیرفته نشد.' }, 403);
   const input = await req.json().catch(() => null);
   if (!validAnalystAsset(input?.asset) || typeof input.revision !== 'string' || !/^[a-f0-9]{64}$/.test(input.revision))
     return json({ error: 'نمودار نامعتبر است.' }, 400);

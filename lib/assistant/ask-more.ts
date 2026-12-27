@@ -9,6 +9,7 @@ import { accountBalances, addDays, budgetStatus, daysBetween, goalPlan, loanStat
 import { economyStrategy } from '../finance/economy';
 import { defaultChoice } from '../finance/importers';
 import { lendingSummary } from '../finance/lending';
+import { isInstallmentLike } from '../finance/loan-match';
 import { listItems } from '../finance/shopping';
 import { isMoneyAccount, MARKET_ASSETS, type FinanceData, type Iso, type MarketKey } from '../finance/model';
 import { assetPerformance, portfolioPerformance } from '../finance/performance';
@@ -212,16 +213,21 @@ export function parseMore(d: FinanceData, raw: string, today: Iso): MoreQ | null
     }
   }
 
-  // add asset to portfolio explicitly: «۱۰ گرم طلا به دارایی‌هام اضافه کن»
+  // add asset to portfolio explicitly: «۱۰ گرم طلا به دارایی‌هام اضافه کن» (separates qty from optional price clause)
   if (/(به دارایی|به سرمایه|دارایی اضافه کن|سرمایه اضافه کن|تو دارایی ثبت کن)/.test(c)) {
     const asset = assetIn(c);
     const meta = asset ? MARKET_ASSETS.find((m) => m.key === asset.key) : null;
     if (asset && meta) {
       const assetClean = c.replace(/(?:^|\s)(?:18|۱۸)\s*عیار(?=\s|$)|(?:^|\s)(?:999|۹۹۹)(?=\s|$)/g, ' ');
-      const amt = amountIn(tokens(assetClean), false);
-      const qty = amt ? (amt.span.unit === 'rial' ? amt.rial : amt.rial / 10) : 0;
+      const priceSplit = assetClean.split(/(?:به\s+قیمت|با\s+قیمت|به\s+ارزش|قیمت|ارزش)\s+/);
+      const qtyPart = priceSplit[0] ?? assetClean;
+      const pricePart = priceSplit.length > 1 ? priceSplit.slice(1).join(' ') : '';
+      const qtyAmt = amountIn(tokens(qtyPart), false);
+      const priceAmt = pricePart ? amountIn(tokens(pricePart), false) : null;
+      const qty = qtyAmt ? (qtyAmt.span.unit === 'rial' ? qtyAmt.rial : qtyAmt.rial / 10) : 0;
+      const costRial = priceAmt && priceAmt.rial > 0 ? priceAmt.rial : null;
       if (qty > 0) {
-        return { type: 'addAsset', key: meta.key, label: meta.label, spoken: asset.spoken, qty, costRial: null };
+        return { type: 'addAsset', key: meta.key, label: meta.label, spoken: asset.spoken, qty, costRial };
       }
     }
   }
@@ -662,9 +668,11 @@ export function answerMore(d: FinanceData, items: PriceItem[], today: Iso, q: Mo
       }
       const preview = d.inbox.slice(0, 3).map((r) => `${r.description || 'تراکنش'} (${toman(r.amountRial)})`).join('، ');
       const defAcc = d.accounts.find((a) => !a.archived && !a.bizId && a.kind === 'bank')?.id ?? d.accounts.find((a) => !a.archived && a.kind !== 'person')?.id ?? null;
+      const hasOpenBorrowedLoan = d.loans.some((l) => l.direction === 'borrowed' && !loanState(l, today).done);
       const ready = d.inbox.filter((r) => {
         const ch = defaultChoice(r);
-        return (ch === 'expense' || ch === 'income') && !!r.date && !!(r.accountId || defAcc);
+        const loanAmbiguous = hasOpenBorrowedLoan && ch === 'expense' && isInstallmentLike(r);
+        return !loanAmbiguous && (ch === 'expense' || ch === 'income') && !!r.date && !!(r.accountId || defAcc);
       });
       if (ready.length) {
         return {

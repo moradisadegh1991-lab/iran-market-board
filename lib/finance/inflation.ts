@@ -49,7 +49,8 @@ function logCpi(iso: Iso, assumedPct: number): number | null {
     }
   }
   const [yl, vl] = CPI[CPI.length - 1];
-  return Math.log(vl) + ((t - mid(yl)) / (365.25 * DAY)) * Math.log(1 + assumedPct / 100);
+  const safeAssumed = Math.max(-99, Number.isFinite(assumedPct) ? assumedPct : 0);
+  return Math.log(vl) + ((t - mid(yl)) / (365.25 * DAY)) * Math.log(1 + safeAssumed / 100);
 }
 
 export interface InflationSpan {

@@ -88,6 +88,16 @@ function memoryKV(): KV {
       return e ? (structuredClone(e.v) as T) : null;
     },
     async set(key, value, ttlSec) {
+      if (data.size >= 2000 && !data.has(key)) {
+        const now = Date.now();
+        for (const [k, e] of data) {
+          if (e.exp && e.exp < now) data.delete(k);
+        }
+        if (data.size >= 2000) {
+          const oldest = data.keys().next().value;
+          if (oldest !== undefined) data.delete(oldest);
+        }
+      }
       data.set(key, { v: structuredClone(value), exp: ttlSec ? Date.now() + ttlSec * 1000 : 0 });
     },
     async setNx(key, value, ttlSec) {
@@ -97,6 +107,8 @@ function memoryKV(): KV {
     },
     async del(key) {
       data.delete(key);
+      sets.delete(key);
+      lists.delete(key);
     },
     async sadd(key, member) {
       if (!sets.has(key)) sets.set(key, new Set());

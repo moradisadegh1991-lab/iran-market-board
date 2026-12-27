@@ -39,13 +39,16 @@ export function slimCg(rows: CgCoin[]): CgCoin[] {
   }));
 }
 
-export const fetchCgMarkets = (category?: string, perPage = 250) =>
-  fetchJson<CgCoin[]>(
+export async function fetchCgMarkets(category?: string, perPage = 250): Promise<CgCoin[]> {
+  const rows = await fetchJson<CgCoin[]>(
     `${BASE}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${perPage}&page=1&sparkline=true&price_change_percentage=24h,7d,30d${
       category ? `&category=${category}` : ''
     }`,
     { headers: headers(), timeoutMs: 20_000 },
-  ).then(slimCg);
+  );
+  if (!Array.isArray(rows) || !rows.length) throw new Error('CoinGecko: empty markets response');
+  return slimCg(rows);
+}
 
 /** Daily prices for ~1y: [[ms, price], ...] */
 export async function fetchCgDaily(id: string, days = 365): Promise<[number, number][]> {

@@ -7,6 +7,7 @@
 
 import { isoToJalaliLabel } from '@/lib/jalali';
 import { clamp, isNum, tehranClock, tehranDate } from '@/lib/num';
+import { VENUE_COSTS } from '@/lib/quant/fees';
 import type { CryptoRow, Snapshot, StockOpportunity, StockRow } from '@/lib/types';
 import { liqPrice, mmrOf, TAKER_FEE, type Side } from './futures';
 import { emaSeries, ewmaVol, linreg, logReturns, rsi } from './stats';
@@ -356,11 +357,18 @@ function buildCryptoCalls(
     const tp2 = roundPx(side === 'long' ? entry + actualRisk * model.targetRR : Math.max(entry * 0.1, entry - actualRisk * model.targetRR));
     const tp3 = roundPx(side === 'long' ? entry + actualRisk * (model.targetRR + 1) : Math.max(entry * 0.05, entry - actualRisk * (model.targetRR + 1)));
 
-    // Conservative volatility-scaled leverage capped by model.maxLeverageCap
+    // Conservative volatility-scaled leverage capped by model.maxLeverageCap,
+    // automatically stepped down so stopLoss ALWAYS triggers safely before liquidation price
     const rawLev = volDaily <= 0.022 ? model.maxLeverageCap : volDaily <= 0.038 ? Math.min(2, model.maxLeverageCap) : 1;
-    const leverage = confidence >= 68 ? Math.max(1, rawLev) : Math.max(1, Math.min(2, rawLev));
+    let leverage = confidence >= 68 ? Math.max(1, rawLev) : Math.max(1, Math.min(2, rawLev));
     const mmr = mmrOf(c.symbol);
-    const lp = liqPrice(side, entry, leverage, mmr);
+    let lp = liqPrice(side, entry, leverage, mmr);
+    while (leverage > 1 && lp !== null) {
+      const slSafe = side === 'long' ? stopLoss > lp * 1.005 : stopLoss < lp * 0.995;
+      if (slSafe) break;
+      leverage--;
+      lp = liqPrice(side, entry, leverage, mmr);
+    }
 
     // Position sizing: risk capitalUsdt * riskPct / 100, capped at 20% of capital
     const riskUsd = capitalUsdt * (clamp(riskPct, 0.25, 5) / 100);
@@ -595,8 +603,10 @@ export function computeTradeRoePct(t: Pick<VirtualTrade, 'market' | 'side' | 'en
   if (!(t.entry > 0) || !(mark > 0)) return 0;
   const dir = t.side === 'long' ? 1 : -1;
   const rawMove = dir * ((mark - t.entry) / t.entry);
-  const feeRoundTrip = t.market === 'crypto' ? TAKER_FEE * 2 : 0.0045;
-  return (rawMove - feeRoundTrip) * Math.max(1, t.leverage) * 100;
+  // Real Iranian TSE round-trip fee (~1.2512% incl. 0.5% sell tax) vs crypto taker RT
+  const tseRt = VENUE_COSTS.tse_spot.buyFeeRate + VENUE_COSTS.tse_spot.sellFeeRate;
+  const feeRoundTrip = t.market === 'crypto' ? TAKER_FEE * 2 : tseRt;
+  return Math.max(-100, (rawMove - feeRoundTrip) * Math.max(1, t.leverage) * 100);
 }
 
 export function evaluateVirtualTrades(

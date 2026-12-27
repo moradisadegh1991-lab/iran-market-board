@@ -70,6 +70,7 @@ pending=$(mktemp "$dropin_dir/.market-release.XXXXXX")
 cat > "$pending" <<UNIT
 [Service]
 WorkingDirectory=$release
+ReadWritePaths=$release/.next/cache
 EnvironmentFile=-/etc/market-live/brs.env
 ExecStart=
 ExecStart=$node_bin $release/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port $port

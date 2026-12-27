@@ -1,6 +1,14 @@
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36';
 
+const NO_RETRY_HTTP = new Set([400, 401, 403, 404, 422, 429, 451]);
+
+class HttpStatusError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
 export async function fetchJson<T = any>(
   url: string,
   opts: { headers?: Record<string, string>; timeoutMs?: number; retries?: number } = {},
@@ -14,7 +22,7 @@ export async function fetchJson<T = any>(
         signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
         cache: 'no-store',
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new HttpStatusError(res.status, `HTTP ${res.status}`);
       const text = await res.text();
       try {
         return JSON.parse(text) as T;
@@ -23,6 +31,7 @@ export async function fetchJson<T = any>(
       }
     } catch (e) {
       lastErr = e;
+      if (e instanceof HttpStatusError && NO_RETRY_HTTP.has(e.status)) break;
       if (attempt < retries) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
     }
   }
@@ -44,10 +53,11 @@ export async function fetchText(
         cache: 'no-store',
       });
       const text = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${text.slice(0, 160)}`);
+      if (!res.ok) throw new HttpStatusError(res.status, `HTTP ${res.status}: ${text.slice(0, 160)}`);
       return text;
     } catch (e) {
       lastErr = e;
+      if (e instanceof HttpStatusError && NO_RETRY_HTTP.has(e.status)) break;
       if (attempt < retries) await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
     }
   }

@@ -4,6 +4,7 @@
 
 import { dailyProfit, sumRows } from '../biz/reports';
 import { isoToJalali, JALALI_MONTHS } from '../jalali';
+import { nominalToEffectiveAnnualPct } from '../quant/risk-engine';
 import { openChecks } from './balance';
 import {
   accountBalances,
@@ -199,8 +200,10 @@ export function economyStrategy(d: FinanceData, items: PriceItem[], today: Iso, 
     if (l.direction !== 'borrowed') continue;
     const st = loanState(l, today);
     if (st.done || st.remainingPrincipalRial <= 0) continue;
-    if (l.annualRatePct < inf - 5) cheapDebtRial += st.remainingPrincipalRial;
-    else if (l.annualRatePct >= inf) expensiveDebtRial += st.remainingPrincipalRial;
+    // Compare effective annual loan rate against effective annual inflation (not nominal vs effective)
+    const effRate = nominalToEffectiveAnnualPct(l.annualRatePct);
+    if (effRate < inf - 5) cheapDebtRial += st.remainingPrincipalRial;
+    else if (effRate >= inf) expensiveDebtRial += st.remainingPrincipalRial;
   }
 
   const bizProfit30Rial = d.biz ? sumRows(dailyProfit(d.biz, addDays(today, -29), today)).profitRial : null;

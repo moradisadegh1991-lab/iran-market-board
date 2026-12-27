@@ -1,7 +1,11 @@
 import { fetchJson } from '@/lib/http';
 import { num, isNum } from '@/lib/num';
 
-export const fetchGoldApi = () => fetchJson('https://api.gold-api.com/price/XAU', { timeoutMs: 10_000 });
+export async function fetchGoldApi() {
+  const json = await fetchJson('https://api.gold-api.com/price/XAU', { timeoutMs: 10_000 });
+  if (!parseGoldApi(json)) throw new Error('Gold API: invalid XAU quote');
+  return json;
+}
 
 export function parseGoldApi(json: any): number | null {
   const p = num(json?.price);

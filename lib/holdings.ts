@@ -5,6 +5,7 @@ import { kv } from '@/lib/store';
 import { isNum, tehranDate } from '@/lib/num';
 import { cachedSource } from '@/lib/sources/cache';
 import { fetchBrsGoldCurrency, brsPriceBook, type BrsMarketItem } from '@/lib/sources/brsapi';
+import { fetchCgMarkets, type CgCoin } from '@/lib/sources/coingecko';
 import { getSnapshot } from '@/lib/snapshot';
 
 const KEY = 'holdings:v1';
@@ -149,13 +150,17 @@ function toToman(item: BrsMarketItem): number | null {
 }
 
 export async function valueHoldings(): Promise<HoldingsSummary> {
-  const [list, snap, gc] = await Promise.all([
+  const [list, snap, gc, cgMarketsR] = await Promise.all([
     listHoldings(),
     getSnapshot(),
     cachedSource('brsGoldCurrency', 120, fetchBrsGoldCurrency, 4 * 24 * 3600).catch(() => null),
+    cachedSource<CgCoin[]>('cgMarkets', 300, () => fetchCgMarkets(undefined, 250), 6 * 3600).catch(() => null),
   ]);
   const warnings: string[] = [];
-  const book = gc?.data ? brsPriceBook(gc.data) : {};
+  // Only prefer BrsApi Gold_Currency over live snapshot when it is NOT stale
+  const brsFresh = !!gc?.status.ok && !gc.status.stale && !!gc.data;
+  const book = brsFresh ? brsPriceBook(gc!.data) : {};
+  const staleBook = !brsFresh && gc?.data ? brsPriceBook(gc.data) : {};
   if (!gc?.status.ok && !gc?.data) warnings.push('فید طلا و ارز BrsApi در دسترس نبود؛ قیمت اقلامی که منبع جانشین ندارند محاسبه نشد.');
 
   /** Live-board lookup that respects the item's unit: btc/eth/ons are quoted in USD there,
@@ -166,25 +171,38 @@ export async function valueHoldings(): Promise<HoldingsSummary> {
     return it && it.unit === 'toman' ? it.price : null;
   };
   const usdtToman = snapToman('usdt');
-  const cgPrice = (id: string) => [...snap.crypto.coins, ...snap.crypto.memes].find((c) => c.id === id)?.price ?? null;
+  const fullCg = cgMarketsR?.data ?? [];
+  const cgPrice = (id: string) =>
+    fullCg.find((c) => c.id === id)?.current_price ??
+    [...snap.crypto.coins, ...snap.crypto.memes].find((c) => c.id === id)?.price ??
+    null;
 
   const priceOf = (inst: Instrument): { price: number | null; source: ValuedHolding['priceSource']; note: string | null } => {
-    // 1) the rial/toman feed, when it carries this symbol in a unit we understand
+    // 1) fresh BrsApi feed, when it carries this symbol in a unit we understand
     if (inst.brs && book[inst.brs]) {
       const t = toToman(book[inst.brs]);
       if (isNum(t) && t > 0) return { price: t, source: 'brsapi', note: null };
     }
     // 2) the dashboard's own live board — toman-quoted items only
     if (inst.fallback) {
-      const p = snapToman(inst.fallback);
-      if (isNum(p) && p > 0) return { price: p, source: 'snapshot', note: inst.brs && !book[inst.brs] ? 'از تابلوی خود داشبورد' : null };
+      const it = snapItem(inst.fallback);
+      const p = it && it.unit === 'toman' ? it.price : null;
+      if (isNum(p) && p > 0) {
+        const note = it?.asOf ? `آخرین قیمت ثبت‌شده (${it.asOf})` : inst.brs && !book[inst.brs] ? 'از تابلوی خود داشبورد' : null;
+        return { price: p, source: 'snapshot', note };
+      }
     }
-    // 3) dollar-priced crypto × tether
+    // 3) stale BrsApi fallback only if live board had no price
+    if (inst.brs && staleBook[inst.brs]) {
+      const t = toToman(staleBook[inst.brs]);
+      if (isNum(t) && t > 0) return { price: t, source: 'brsapi', note: 'کش قدیمی BrsApi' };
+    }
+    // 4) dollar-priced crypto × tether (uses full cgMarkets so SOL/XRP/DOGE/TON always price)
     if (inst.cg && isNum(usdtToman)) {
       const usd = cgPrice(inst.cg);
       if (isNum(usd) && usd > 0) return { price: usd * usdtToman, source: 'coingecko', note: 'قیمت دلاری × نرخ تتر' };
     }
-    // 4) last resort: the board's own USD quote × tether (e.g. CoinGecko screener missed this coin)
+    // 5) last resort: the board's own USD quote × tether
     if (inst.fallback && isNum(usdtToman)) {
       const it = snapItem(inst.fallback);
       if (it && it.unit === 'usd' && isNum(it.price) && it.price > 0) {

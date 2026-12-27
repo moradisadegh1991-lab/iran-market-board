@@ -5,25 +5,39 @@
 import { NextResponse } from 'next/server';
 import { isAdmin } from '@/lib/auth';
 import { ingestSource } from '@/lib/sources/cache';
+import { slimTgju } from '@/lib/sources/tgju';
 import { ASSET_KEYS, loadDaily, loadTse, mergeTseBackfill, saveDaily, saveTse, upsertDailyPoint } from '@/lib/history';
 import { summarizeAdjusted, TSE_ADJUSTED_KEY } from '@/lib/engine/tse-opportunities';
+import { invalidateSnapshot } from '@/lib/snapshot';
 import { tehranDate } from '@/lib/num';
 import { kv } from '@/lib/store';
 import type { AssetKey } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
-const SOURCES = new Set(['tgju', 'goldapi', 'nobitex', 'brsIndex', 'brsSymbols']);
+const SOURCES = new Set([
+  'tgju', 'goldapi', 'goldapiSilver', 'nobitex', 'wallex',
+  'brsIndex', 'brsSymbols', 'brsGoldCurrency', 'shakhesbanStocks', 'dxy',
+]);
 
 export async function POST(req: Request) {
   if (!isAdmin(req)) return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   const body = await req.json().catch(() => null);
-  if (!body) return NextResponse.json({ ok: false, error: 'invalid JSON' }, { status: 400 });
+  if (!body || typeof body !== 'object') return NextResponse.json({ ok: false, error: 'invalid JSON' }, { status: 400 });
 
   if (body.source) {
-    if (!SOURCES.has(body.source) || body.data === undefined) return NextResponse.json({ ok: false, error: 'unknown source or missing data' }, { status: 400 });
-    await ingestSource(body.source, body.data);
-    await kv.del('snapshot:v1');
+    if (!SOURCES.has(body.source) || body.data === undefined || body.data === null || typeof body.data !== 'object') {
+      return NextResponse.json({ ok: false, error: 'unknown source or invalid data' }, { status: 400 });
+    }
+    let payload = body.data;
+    if (body.source === 'tgju') {
+      payload = slimTgju(body.data);
+      if (!Object.keys((payload as { current?: Record<string, unknown> }).current ?? {}).length) {
+        return NextResponse.json({ ok: false, error: 'empty tgju payload' }, { status: 400 });
+      }
+    }
+    await ingestSource(body.source, payload);
+    await invalidateSnapshot();
     return NextResponse.json({ ok: true, source: body.source });
   }
   if (body.kind === 'daily') {
@@ -37,20 +51,21 @@ export async function POST(req: Request) {
       }
     }
     await saveDaily(store);
-    await kv.del('snapshot:v1');
+    await invalidateSnapshot();
     return NextResponse.json({ ok: true, merged: n, days: store.dates.length });
   }
   if (body.kind === 'tse-adjusted') {
     const summaries = summarizeAdjusted(body.symbols, tehranDate());
     if (!summaries) return NextResponse.json({ ok: false, error: 'invalid adjusted close archive' }, { status: 400 });
     await kv.set(TSE_ADJUSTED_KEY, summaries);
+    await invalidateSnapshot();
     return NextResponse.json({ ok: true, symbols: Object.keys(summaries).length });
   }
   if (body.kind === 'tse' && body.symbols && typeof body.symbols === 'object') {
     const store = await loadTse();
     const n = mergeTseBackfill(store, body.symbols);
     await saveTse(store);
-    await kv.del('snapshot:v1');
+    await invalidateSnapshot();
     return NextResponse.json({ ok: true, merged: n, days: store.dates.length, symbols: Object.keys(store.sym).length });
   }
   return NextResponse.json({ ok: false, error: 'unsupported payload' }, { status: 400 });

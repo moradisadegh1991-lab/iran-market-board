@@ -111,7 +111,10 @@ export function buildPortfolios(
           };
         }),
         H_DAYS[horizon],
-        { annualVolPct: assumedVolPct, varPct: 1.645 * assumedVolPct * Math.sqrt(H_DAYS[horizon] / 365) },
+        {
+          annualVolPct: assumedVolPct,
+          varPct: (1 - Math.exp(-1.645 * (assumedVolPct / 100) * Math.sqrt(H_DAYS[horizon] / 365))) * 100,
+        },
       );
       const annualVolPct = measured.annualVolPct ?? assumedVolPct;
       const varPct = measured.varPct;

@@ -87,6 +87,12 @@ if (!existsSync(manifestPath)) {
   // RECORD_AUDIO: the voice assistant (VoicePlugin), asked for the first time the mic is tapped
   const perms = ['android.permission.READ_SMS', 'android.permission.RECEIVE_SMS', 'android.permission.POST_NOTIFICATIONS', 'android.permission.RECORD_AUDIO'];
   let changed = false;
+  // Never allow ADB / Auto Backup to extract WebView localStorage (exchange keys, ledger, SMS)
+  if (/android:allowBackup="true"/.test(mf)) {
+    mf = mf.replace(/android:allowBackup="true"/, 'android:allowBackup="false"');
+    changed = true;
+    console.log('✓ AndroidManifest.xml: android:allowBackup set to false');
+  }
   for (const perm of perms) {
     if (mf.includes(perm)) {
       console.log(`✓ AndroidManifest.xml already has ${perm.split('.').pop()} (no change)`);

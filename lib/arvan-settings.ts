@@ -16,10 +16,14 @@ export function allowedGateway(url: URL) {
 export async function resolveArvanConfig() {
   const secret = process.env.ADMIN_SECRET;
   if (storeMode === 'redis' && secret) {
-    const record = await kv.get<SealedKey>(KEY);
-    if (record) {
-      const saved = JSON.parse(openCredential(record, secret, CONTEXT));
-      return parseArvanConfig(saved.base, saved.token, saved.model);
+    try {
+      const record = await kv.get<SealedKey>(KEY);
+      if (record) {
+        const saved = JSON.parse(openCredential(record, secret, CONTEXT));
+        return parseArvanConfig(saved.base, saved.token, saved.model);
+      }
+    } catch {
+      // Secret rotation or storage hiccup: fall back gracefully to environment variables
     }
   }
   return arvanConfig();

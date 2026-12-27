@@ -100,9 +100,11 @@ Measured facts you may cite (real TGJU / Binance data, measured by this app in M
 
 /** First user turn carries the data; later turns are the plain conversation. */
 export function buildMessages(req: AdvisorRequest, market: unknown): Anthropic.Beta.BetaMessageParam[] {
+  // Escape closing XML tags so untrusted strings inside summary cannot break out of data delimiters
+  const safeJson = (v: unknown) => JSON.stringify(v).replace(/<\//g, '<\\/');
   const data =
-    `<financial_summary>\n${JSON.stringify(req.summary)}\n</financial_summary>\n` +
-    `<market_today>\n${JSON.stringify(market)}\n</market_today>`;
+    `<financial_summary>\n${safeJson(req.summary)}\n</financial_summary>\n` +
+    `<market_today>\n${safeJson(market)}\n</market_today>`;
   return req.messages.map((m, i) =>
     i === 0
       ? { role: 'user', content: [{ type: 'text', text: data }, { type: 'text', text: m.content }] }
@@ -110,7 +112,7 @@ export function buildMessages(req: AdvisorRequest, market: unknown): Anthropic.B
   );
 }
 
-/** Whoever holds the secret may spend the key. ADVISOR_SECRET if set, otherwise ADMIN_SECRET. */
+/** Dedicated secret for AI advisor calls (no longer falls back to ADMIN_SECRET to prevent privilege escalation). */
 export function advisorSecret(): string | null {
-  return process.env.ADVISOR_SECRET || process.env.ADMIN_SECRET || null;
+  return process.env.ADVISOR_SECRET || null;
 }

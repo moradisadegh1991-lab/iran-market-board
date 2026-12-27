@@ -3,6 +3,8 @@ import { formatLevel, LEVEL_LABELS } from '../growth-levels';
 import { fmtInt, fmtPrice } from '../num';
 import { isoToJalaliLabel } from '../jalali';
 
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 export async function growthMessages() {
   const report = await dailyGrowth();
   const header = [`<b>دیده‌بان شروع رشد · ${isoToJalaliLabel(report.date)}</b>`, 'تغییر روند در آخرین پایانی · افق پنج جلسه'].join('\n');
@@ -12,7 +14,7 @@ export async function growthMessages() {
     const lines = [`<b>${title}</b> · پوشش ${fmtInt(covered)} از ${fmtInt(rows.length)}`];
     const signals = rows.filter(r => r.status === 'starting');
     for (const r of signals.slice(0, 5)) {
-      lines.push(`${r.asset.label} · ${isoToJalaliLabel(r.asOf!)} · سطح‌ها به ${r.asset.unit}`);
+      lines.push(`${esc(r.asset.label)} · ${isoToJalaliLabel(r.asOf!)} · سطح‌ها به ${esc(r.asset.unit)}`);
       if (r.levels) {
         for (const [key, label] of LEVEL_LABELS) lines.push(`${label}  ${formatLevel(r.levels[key])}`);
       } else {

@@ -58,9 +58,14 @@ export const srcKey = (name: string) => `src:${name}`;
 // Now Redis is read only by an instance that has no copy yet, and written at most every 10 minutes per source (or six
 // times its TTL — CoinGecko's markets, still ~0.5 MB trimmed, every 30 minutes).
 const syncEvery = (ttlSec: number) => Math.max(10 * 60_000, ttlSec * 6000);
-const g = globalThis as unknown as { __srcL1?: Map<string, CachedEntry<unknown>>; __srcSynced?: Map<string, number> };
+const g = globalThis as unknown as {
+  __srcL1?: Map<string, CachedEntry<unknown>>;
+  __srcSynced?: Map<string, number>;
+  __srcInFlight?: Map<string, Promise<{ data: unknown; status: SourceStatus }>>;
+};
 const l1 = (g.__srcL1 ??= new Map());
 const synced = (g.__srcSynced ??= new Map());
+const inFlight = (g.__srcInFlight ??= new Map());
 async function remember<T>(name: string, ttlSec: number, entry: CachedEntry<T>, prev: CachedEntry<T> | null) {
   l1.set(name, entry);
   const now = Date.now();
@@ -104,26 +109,36 @@ export async function cachedSource<T>(
   }
   if (ingestOnly.has(name)) return { data: null, status: statusOf(null, true) };
 
-  try {
-    const data = await fetcher();
-    if (prev?.data != null && usable(prev) && preferCached?.(prev.data, data)) {
-      throw new Error('Provider returned older data');
+  // Singleflight coalescing: share one upstream fetch across concurrent cold requests
+  const existing = inFlight.get(name);
+  if (existing) return existing as Promise<{ data: T | null; status: SourceStatus }>;
+
+  const work = (async (): Promise<{ data: T | null; status: SourceStatus }> => {
+    try {
+      const data = await fetcher();
+      if (prev?.data != null && usable(prev) && preferCached?.(prev.data, data)) {
+        throw new Error('Provider returned older data');
+      }
+      const entry: CachedEntry<T> = { at: now, lastOkAt: now, data, ok: true, via: 'fetch' };
+      await remember(name, ttlSec, entry, prev);
+      return { data, status: statusOf(entry, false) };
+    } catch (e) {
+      const entry: CachedEntry<T> = {
+        at: now,
+        lastOkAt: prev?.lastOkAt ?? null,
+        data: prev?.data ?? null,
+        ok: false,
+        via: prev?.via ?? 'fetch',
+        error: sourceErrorSummary(errMsg(e)),
+      };
+      await remember(name, ttlSec, entry, prev);
+      return { data: usable(entry) ? entry.data : null, status: statusOf(entry, true) };
+    } finally {
+      inFlight.delete(name);
     }
-    const entry: CachedEntry<T> = { at: now, lastOkAt: now, data, ok: true, via: 'fetch' };
-    await remember(name, ttlSec, entry, prev);
-    return { data, status: statusOf(entry, false) };
-  } catch (e) {
-    const entry: CachedEntry<T> = {
-      at: now,
-      lastOkAt: prev?.lastOkAt ?? null,
-      data: prev?.data ?? null,
-      ok: false,
-      via: prev?.via ?? 'fetch',
-      error: sourceErrorSummary(errMsg(e)),
-    };
-    await remember(name, ttlSec, entry, prev);
-    return { data: usable(entry) ? entry.data : null, status: statusOf(entry, true) };
-  }
+  })();
+  inFlight.set(name, work);
+  return work;
 }
 
 export async function publishSource(name: string, data: unknown, via: CachedEntry<unknown>['via']): Promise<void> {

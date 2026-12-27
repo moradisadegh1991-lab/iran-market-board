@@ -106,10 +106,12 @@ export function openOrder(a0: FuturesAccount, o: OpenOrder, price: number, now: 
   const a = clone(a0);
   const sym = o.sym.toUpperCase();
   if (!(o.margin > 0)) throw new Error('مبلغ وجه تضمین را وارد کنید.');
-  const fee = 0.0005 * o.margin * Math.min(o.lev, maxLeverage(sym));
+  // Compute effective rounded/clamped leverage BEFORE sufficiency check so wallet can never go negative
+  const effLev = Math.max(1, Math.min(maxLeverage(sym), Math.round(o.lev)));
+  const fee = 0.0005 * o.margin * effLev;
   if (o.margin + fee > a.wallet + 1e-9) throw new Error(`موجودی آزاد کافی نیست (${fmt(a.wallet)} تتر).`);
-  const { pos, fee: f } = openPosition({ id: `${a.id}-${++a.seq}`, sym, side: o.side, lev: o.lev, margin: o.margin, price, at: now, tp: o.tp, sl: o.sl, note: auto ? 'auto' : 'manual' });
-  a.wallet -= o.margin + f;
+  const { pos, fee: f } = openPosition({ id: `${a.id}-${++a.seq}`, sym, side: o.side, lev: effLev, margin: o.margin, price, at: now, tp: o.tp, sl: o.sl, note: auto ? 'auto' : 'manual' });
+  a.wallet = Math.max(0, a.wallet - (o.margin + f));
   a.positions.push({ ...pos, seenTo: Math.ceil(now / HOUR) * HOUR, ...(auto ? { auto: true } : {}) });
   a.marks[sym] = price;
   push(a.events, { at: now, kind: 'open', text: `${auto ? 'روندسوار: ' : ''}${sym} ${sideFa(o.side)} با اهرم ${fmt(pos.lev, 0)}× در ${fmt(price, 6)}؛ وجه تضمین ${fmt(o.margin)} تتر، ارزش قرارداد ${fmt(pos.qty * price)} تتر.` }, MAX_EVENTS, true);
@@ -158,10 +160,13 @@ export function autoWant(daily: DailyBar[], btcDaily: DailyBar[] | null, sym: st
 export function autoDecide(a: FuturesAccount, dayStart: number, data: Record<string, SymData>, btcDaily: DailyBar[] | null, priceOf: (sym: string) => number | null, at = dayStart): void {
   if (!a.auto) return;
   const coins = a.auto.coins;
+  // Pass 1: refresh marks & close exiting positions first so freed margin is available for new entries
+  const plans: { sym: string; px: number; side: Side | null; vol: number | null }[] = [];
   for (const sym of coins) {
     const d = data[sym];
     const px = priceOf(sym);
     if (!d || !px) continue;
+    a.marks[sym] = px;
     const { side, vol } = autoWant(d.daily, btcDaily, sym, dayStart, a.auto.mode);
     const cur = a.positions.find((p) => p.auto && p.sym === sym);
     if (cur && cur.side !== side) {
@@ -169,6 +174,10 @@ export function autoDecide(a: FuturesAccount, dayStart: number, data: Record<str
       a.positions = a.positions.filter((p) => p.id !== cur.id);
       record(a, r.fill, r.back, at);
     }
+    plans.push({ sym, px, side, vol });
+  }
+  // Pass 2: open new positions using updated equity & freed wallet balance
+  for (const { sym, px, side, vol } of plans) {
     if (side && !a.positions.some((p) => p.auto && p.sym === sym)) {
       const share = (FUT_EXPOSURE * (vol ? Math.min(1, FUT_VOL_TARGET / vol) : 1)) / coins.length;
       const margin = equityOf(a) * share;
@@ -239,20 +248,21 @@ export function futuresTick(a0: FuturesAccount, data: Record<string, SymData>, b
 }
 
 /** a received account is the user's own data but still drives a loop on the server: bound everything */
-export function saneAccount(raw: any): FuturesAccount {
+export function saneAccount(raw: any, allowedSymbols?: ReadonlySet<string>): FuturesAccount {
   if (!raw || typeof raw !== 'object' || raw.v !== 1) throw new Error('حساب فیوچرز ارسال نشد.');
   const num = (v: unknown, d: number) => (isNum(v) ? (v as number) : d);
+  const validSym = (s: string) => /^[A-Z0-9]{2,12}$/.test(s) && (!allowedSymbols || allowedSymbols.has(s));
   const now = Date.now();
   const positions = (Array.isArray(raw.positions) ? raw.positions : []).slice(0, 30).filter((p: any) =>
-    p && typeof p.sym === 'string' && /^[A-Z0-9]{2,12}$/.test(p.sym) && (p.side === 'long' || p.side === 'short') && isNum(p.qty) && p.qty > 0 && isNum(p.entry) && p.entry > 0 && isNum(p.margin) && isNum(p.lev) && p.lev >= 1 && p.lev <= 125 && isNum(p.mmr));
+    p && typeof p.sym === 'string' && validSym(p.sym) && (p.side === 'long' || p.side === 'short') && isNum(p.qty) && p.qty > 0 && isNum(p.entry) && p.entry > 0 && isNum(p.margin) && p.margin > 0 && isNum(p.lev) && p.lev >= 1 && p.lev <= 125 && isNum(p.mmr));
   const auto = raw.auto && Array.isArray(raw.auto.coins)
-    ? { coins: raw.auto.coins.map(String).filter((s: string) => /^[A-Z0-9]{2,12}$/.test(s)).slice(0, 6), lev: Math.max(1, Math.min(125, num(raw.auto.lev, 1))), mode: raw.auto.mode === 'longshort' ? 'longshort' : 'long' } as FuturesAuto
+    ? { coins: raw.auto.coins.map((s: unknown) => String(s).toUpperCase()).filter(validSym).slice(0, 6), lev: Math.max(1, Math.min(125, num(raw.auto.lev, 1))), mode: raw.auto.mode === 'longshort' ? 'longshort' : 'long' } as FuturesAuto
     : null;
   return {
     v: 1, id: String(raw.id ?? now.toString(36)).slice(0, 20), createdAt: num(raw.createdAt, now), startCapital: num(raw.startCapital, 1000),
-    wallet: num(raw.wallet, 0), positions, fills: (Array.isArray(raw.fills) ? raw.fills : []).slice(-MAX_FILLS), events: (Array.isArray(raw.events) ? raw.events : []).slice(0, MAX_EVENTS),
+    wallet: Math.max(0, num(raw.wallet, 0)), positions, fills: (Array.isArray(raw.fills) ? raw.fills : []).slice(-MAX_FILLS), events: (Array.isArray(raw.events) ? raw.events : []).slice(0, MAX_EVENTS),
     equity: (Array.isArray(raw.equity) ? raw.equity : []).slice(-MAX_EQUITY), lastTickAt: Math.min(now, num(raw.lastTickAt, now)), auto, autoDay: num(raw.autoDay, Math.floor(now / DAY) * DAY),
-    seq: num(raw.seq, 0), marks: raw.marks && typeof raw.marks === 'object' ? Object.fromEntries(Object.entries(raw.marks).filter(([k, v]) => /^[A-Z0-9]{2,12}$/.test(k) && isNum(v)).slice(0, 40)) as Record<string, number> : {},
+    seq: num(raw.seq, 0), marks: raw.marks && typeof raw.marks === 'object' ? Object.fromEntries(Object.entries(raw.marks).filter(([k, v]) => validSym(k) && isNum(v)).slice(0, 40)) as Record<string, number> : {},
   };
 }
 

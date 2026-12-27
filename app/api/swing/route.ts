@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isAdmin } from '@/lib/auth';
 import { errMsg } from '@/lib/http';
 import { isNum } from '@/lib/num';
 import { cachedSource } from '@/lib/sources/cache';
@@ -203,12 +204,14 @@ export async function POST(req: Request) {
       // and run the selected basket over the whole window, as a normal portfolio
       const selIds = new Set(scan.selected.map((c) => c.coin.id));
       const portfolio = runSwingPortfolio(inputs.filter((i) => selIds.has(i.coin.id)), swingCfg);
-      // remember what happened, so later scans have evidence to work from
-      await recordSwingRuns(
-        portfolio.sleeves
-          .filter((sl) => sl.ok && sl.result)
-          .map((sl) => toRecord('scan', sl.coin, preset, days, feePct, sl.result!)),
-      );
+      // remember what happened only on authenticated admin scans (prevents anonymous prior poisoning)
+      if (isAdmin(req)) {
+        await recordSwingRuns(
+          portfolio.sleeves
+            .filter((sl) => sl.ok && sl.result)
+            .map((sl) => toRecord('scan', sl.coin, preset, days, feePct, sl.result!)),
+        );
+      }
       return NextResponse.json({ scan, portfolio, days, engine, preset: SWING_PRESETS[preset], priorsUsed: priors.size }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
@@ -219,8 +222,9 @@ export async function POST(req: Request) {
       const preset = (Object.keys(SWING_PRESETS).includes(body?.preset) ? body.preset : 'normal') as SwingPreset;
       const feePct = isNum(Number(body?.feePct)) ? Math.max(0, Math.min(2, Number(body.feePct))) : 0.4;
 
+      const cleanSym = (s: unknown, fb: string) => String(s ?? fb).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16) || fb.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
       const picked = body.coins
-        .map((c: any) => ({ id: String(c?.id ?? '').trim(), symbol: String(c?.symbol ?? c?.id ?? '').toUpperCase(), name: String(c?.name ?? c?.id ?? '') }))
+        .map((c: any) => ({ id: String(c?.id ?? '').trim(), symbol: cleanSym(c?.symbol, String(c?.id ?? '')), name: String(c?.name ?? c?.id ?? '').slice(0, 64) }))
         .filter((c: any) => isCoinId(c.id));
       const unique = [...new Map(picked.map((c: any) => [c.id, c])).values()] as { id: string; symbol: string; name: string }[];
       if (!unique.length) throw new Error('شناسه ارزها نامعتبر است.');
@@ -231,9 +235,11 @@ export async function POST(req: Request) {
       const inputs = await loadInputs(unique, days, engine);
       const portfolio = runSwingPortfolio(inputs, { capitalToman, preset, feePct, usdtRial, usdtRialByDate, riskFreeAnnual, ...extra });
       if (!isNum(usdtRial)) portfolio.warnings.push('قیمت تتر در دسترس نبود؛ محاسبه‌ها بر پایه دلار انجام شد.');
-      await recordSwingRuns(
-        portfolio.sleeves.filter((sl) => sl.ok && sl.result).map((sl) => toRecord('basket', sl.coin, preset, days, feePct, sl.result!)),
-      );
+      if (isAdmin(req)) {
+        await recordSwingRuns(
+          portfolio.sleeves.filter((sl) => sl.ok && sl.result).map((sl) => toRecord('basket', sl.coin, preset, days, feePct, sl.result!)),
+        );
+      }
       return NextResponse.json({ portfolio, engine, preset: SWING_PRESETS[preset], days }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
@@ -246,7 +252,8 @@ export async function POST(req: Request) {
     const feePct = isNum(Number(body?.feePct)) ? Math.max(0, Math.min(2, Number(body.feePct))) : 0.4;
 
     const engine = engineOf(body);
-    const coin = { id: coinId, symbol: String(body?.symbol ?? coinId).toUpperCase(), name: String(body?.name ?? coinId) };
+    const symClean = String(body?.symbol ?? coinId).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16) || coinId.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+    const coin = { id: coinId, symbol: symClean, name: String(body?.name ?? coinId).slice(0, 64) };
     const [{ usdtRial, usdtRialByDate, riskFreeAnnual }, extra, data] = await Promise.all([fxContext(), v2Context(engine, days), swingDataFor(coin, days, engine)]);
     const result = runSwing(data.bars, coin, {
       capitalToman, preset, feePct, usdtRial, usdtRialByDate, riskFreeAnnual, ...extra,
@@ -260,7 +267,9 @@ export async function POST(req: Request) {
     if (data.via === 'coingecko') result.warnings.push('این ارز در صرافی‌های مرجع کندل کامل نداشت؛ از قیمت ساعتی CoinGecko استفاده شد (بدون سقف/کف/حجم).');
     if (data.days < days) result.warnings.push(`فقط ${data.days.toLocaleString('fa-IR')} روز تاریخچه قابل معامله در دسترس بود.`);
 
-    await recordSwingRuns([toRecord('single', coin, preset, days, feePct, result)]);
+    if (isAdmin(req)) {
+      await recordSwingRuns([toRecord('single', coin, preset, days, feePct, result)]);
+    }
     return NextResponse.json({ ...result, engine, dataVia: data.via }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return NextResponse.json({ error: errMsg(e) }, { status: 400 });

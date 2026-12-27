@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isAdmin } from '@/lib/auth';
 import { closeBrokerTrade, getBrokerPayload, takeBrokerTrade } from '@/lib/broker-store';
 import { errMsg } from '@/lib/http';
 
@@ -16,7 +17,8 @@ export async function GET(req: Request) {
     const u = new URL(req.url);
     const capitalToman = numParam(u.searchParams.get('capital'));
     const riskPct = numParam(u.searchParams.get('risk'));
-    const data = await getBrokerPayload({ capitalToman, riskPct, runAuto: true });
+    // Read-only: auto-opening virtual trades runs exclusively in /api/cron/refresh or admin POST
+    const data = await getBrokerPayload({ capitalToman, riskPct, runAuto: false });
     return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return NextResponse.json({ error: errMsg(e) }, { status: 500 });
@@ -24,6 +26,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (!isAdmin(req)) {
+    return NextResponse.json({ error: 'تغییر معاملات مجازی و بهینه‌سازی مدل فقط با رمز مدیر (x-admin-secret) مجاز است.' }, { status: 403 });
+  }
+  const ct = req.headers.get('content-type') ?? '';
+  if (!ct.toLowerCase().includes('application/json')) {
+    return NextResponse.json({ error: 'Content-Type باید application/json باشد.' }, { status: 415 });
+  }
   try {
     const body = (await req.json().catch(() => ({}))) as {
       action?: 'tick' | 'take' | 'close';

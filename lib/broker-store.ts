@@ -19,6 +19,7 @@ import {
 const MODEL_KEY = 'broker:model:v1';
 const TRADES_KEY = 'broker:trades:v1';
 const AUTO_DAY_KEY = 'broker:autoday:v1';
+const LOCK_KEY = 'broker:lock';
 const MAX_TRADES = 120;
 
 export interface BrokerPayload {
@@ -30,22 +31,42 @@ export interface BrokerPayload {
   autoOpenedCount: number;
 }
 
-async function loadModelAndTrades(): Promise<{ model: AnalystModel; trades: VirtualTrade[] }> {
-  const [rawModel, rawTrades] = await Promise.all([
-    kv.get<AnalystModel>(MODEL_KEY).catch(() => null),
-    kv.get<VirtualTrade[]>(TRADES_KEY).catch(() => null),
-  ]);
-  return {
-    model: normalizeAnalystModel(rawModel ?? DEFAULT_ANALYST_MODEL),
-    trades: Array.isArray(rawTrades) ? rawTrades : [],
-  };
+async function loadModelAndTrades(): Promise<{ ok: boolean; model: AnalystModel; trades: VirtualTrade[] }> {
+  try {
+    const [rawModel, rawTrades] = await Promise.all([
+      kv.get<AnalystModel>(MODEL_KEY),
+      kv.get<VirtualTrade[]>(TRADES_KEY),
+    ]);
+    return {
+      ok: true,
+      model: normalizeAnalystModel(rawModel ?? DEFAULT_ANALYST_MODEL),
+      trades: Array.isArray(rawTrades) ? rawTrades : [],
+    };
+  } catch (e) {
+    console.warn('[broker-store] Redis read failed; serving read-only defaults without overwriting store:', e instanceof Error ? e.message : String(e));
+    return {
+      ok: false,
+      model: normalizeAnalystModel(DEFAULT_ANALYST_MODEL),
+      trades: [],
+    };
+  }
 }
 
 async function saveModelAndTrades(model: AnalystModel, trades: VirtualTrade[]): Promise<void> {
   await Promise.all([
-    kv.set(MODEL_KEY, model).catch(() => undefined),
-    kv.set(TRADES_KEY, trades.slice(0, MAX_TRADES)).catch(() => undefined),
+    kv.set(MODEL_KEY, model),
+    kv.set(TRADES_KEY, trades.slice(0, MAX_TRADES)),
   ]);
+}
+
+async function withBrokerLock<T>(fn: () => Promise<T>): Promise<T | null> {
+  const locked = await kv.setNx(LOCK_KEY, '1', 15).catch(() => false);
+  if (!locked) return null;
+  try {
+    return await fn();
+  } finally {
+    await kv.del(LOCK_KEY).catch(() => undefined);
+  }
 }
 
 export async function getBrokerPayload(
@@ -74,33 +95,42 @@ export async function getBrokerPayload(
     now,
   });
 
-  // 3. Auto-open virtual test trades once per Tehran day (or when explicitly ticked and empty)
+  // 3. Auto-open virtual test trades ONLY when Redis read succeeded and explicitly requested (cron/admin tick)
   let autoOpenedCount = 0;
-  const lastAutoDay = await kv.get<string>(AUTO_DAY_KEY).catch(() => null);
-  const openSymbols = new Set(trades.filter((t) => t.status === 'open').map((t) => `${t.market}:${t.symbol}`));
-  const shouldAuto =
-    (opts.runAuto && lastAutoDay !== today) || (opts.runAuto && trades.filter((t) => t.status === 'open').length === 0);
+  if (opts.runAuto && loaded.ok) {
+    const lockedResult = await withBrokerLock(async () => {
+      const lastAutoDay = await kv.get<string>(AUTO_DAY_KEY).catch(() => null);
+      const openSymbols = new Set(trades.filter((t) => t.status === 'open').map((t) => `${t.market}:${t.symbol}`));
+      const shouldAuto =
+        lastAutoDay !== today || trades.filter((t) => t.status === 'open').length === 0;
+      if (!shouldAuto) return 0;
 
-  if (shouldAuto) {
-    const picks = [
-      desk.cryptoCalls.find((c) => c.confidence >= model.minConfidence && !openSymbols.has(`crypto:${c.symbol}`)) ??
-        desk.cryptoCalls.find((c) => !openSymbols.has(`crypto:${c.symbol}`)),
-      desk.stockCalls.find((c) => c.confidence >= model.minConfidence && !openSymbols.has(`stock:${c.symbol}`)) ??
-        desk.stockCalls.find((c) => !openSymbols.has(`stock:${c.symbol}`)),
-    ].filter((x): x is NonNullable<typeof x> => !!x);
+      const picks = [
+        desk.cryptoCalls.find((c) => c.confidence >= model.minConfidence && !openSymbols.has(`crypto:${c.symbol}`)) ??
+          desk.cryptoCalls.find((c) => !openSymbols.has(`crypto:${c.symbol}`)),
+        desk.stockCalls.find((c) => c.confidence >= model.minConfidence && !openSymbols.has(`stock:${c.symbol}`)) ??
+          desk.stockCalls.find((c) => !openSymbols.has(`stock:${c.symbol}`)),
+      ].filter((x): x is NonNullable<typeof x> => !!x);
 
-    for (const c of picks) {
-      trades.unshift(openVirtualTradeFromCall(c, nowMs, true));
-      autoOpenedCount++;
-      changed = true;
-    }
-    if (autoOpenedCount > 0) {
-      await kv.set(AUTO_DAY_KEY, today, 2 * 86400).catch(() => undefined);
-    }
+      let opened = 0;
+      for (const c of picks) {
+        trades.unshift(openVirtualTradeFromCall(c, nowMs, true));
+        opened++;
+        changed = true;
+      }
+      if (opened > 0) {
+        await kv.set(AUTO_DAY_KEY, today, 2 * 86400).catch(() => undefined);
+      }
+      return opened;
+    });
+    if (typeof lockedResult === 'number') autoOpenedCount = lockedResult;
   }
 
-  if (changed) {
-    await saveModelAndTrades(model, trades);
+  // CRITICAL: Never persist back if the initial Redis read failed (prevents wiping production model/trades)
+  if (changed && loaded.ok) {
+    await saveModelAndTrades(model, trades).catch((e) =>
+      console.warn('[broker-store] save failed:', e instanceof Error ? e.message : String(e)),
+    );
   }
 
   return {

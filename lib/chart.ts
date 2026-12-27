@@ -63,14 +63,15 @@ export async function getChart(assetParam: string, tf: Timeframe, opts: { warm?:
 
   // altcoin by CoinGecko id: "cg:<id>"
   if (assetParam.startsWith('cg:')) {
-    const id = assetParam.slice(3).replace(/[^a-z0-9-]/gi, '');
+    const id = assetParam.slice(3).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 64);
+    if (!id || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) throw new Error('unknown asset');
     if (days <= 7) {
       const r = await cachedSource<[number, number][]>(`cgRange_${id}_${days}`, days === 1 ? 300 : 900, () => fetchCgRange(id, days as 1 | 7), 3600 * 6);
-      return withStats({ asset: assetParam, label: id, unit: 'usd', tf, resolution: 'intraday', points: (r.data ?? []).filter(([t]) => t >= since) });
+      return withStats({ asset: `cg:${id}`, label: id, unit: 'usd', tf, resolution: 'intraday', points: (r.data ?? []).filter(([t]) => t >= since) });
     }
     const s = await coinSeries(id);
     const all = s.dates.map((d, i) => [dateMs(d), s.prices[i]] as [number, number]);
-    return withStats({ asset: assetParam, label: id, unit: 'usd', tf, resolution: 'daily', points: all.filter(([t]) => t >= since), ...(opts.warm ? { warmup: all.filter(([t]) => t < since).slice(-WARM_ROWS) } : {}) });
+    return withStats({ asset: `cg:${id}`, label: id, unit: 'usd', tf, resolution: 'daily', points: all.filter(([t]) => t >= since), ...(opts.warm ? { warmup: all.filter(([t]) => t < since).slice(-WARM_ROWS) } : {}) });
   }
 
   const meta = CHART_ASSETS.find((a) => a.key === assetParam);

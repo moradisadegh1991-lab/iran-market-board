@@ -5,6 +5,7 @@
 // slug with a random token their phone made; only its hash is stored.
 
 import { createHash, randomBytes } from 'node:crypto';
+import { safeEqual } from '@/lib/auth';
 import { kv } from '@/lib/store';
 import { checkBooking, checkOrder, cleanCatalog, SLUG_RE, type InboxItem, type PublicCatalog } from './public';
 
@@ -35,13 +36,17 @@ async function owns(slug: string, token: unknown): Promise<Result> {
   if (!okToken(token)) return fail('کلید نامعتبر است.', 403);
   const h = await kv.get<string>(K.owner(slug));
   if (!h) return fail('این نامک منتشر نشده.', 404);
-  return h === hashToken(token) ? { ok: true } : fail('این نامک مال کسب‌وکار دیگری است.', 403);
+  return safeEqual(h, hashToken(token)) ? { ok: true } : fail('این نامک مال کسب‌وکار دیگری است.', 403);
 }
 
 /** Publish or update. The first publish claims the slug for that token. */
-export async function publish(slug: string, token: unknown, raw: unknown, now: number): Promise<Result<{ url: string }>> {
+export async function publish(slug: string, token: unknown, raw: unknown, now: number, ip?: string): Promise<Result<{ url: string }>> {
   if (!SLUG_RE.test(slug)) return fail('نامک فقط حروف کوچک لاتین، عدد و خط تیره، ۳ تا ۳۲ حرف.');
   if (!okToken(token)) return fail('کلید نامعتبر است.', 403);
+  if (ip) {
+    const n = await kv.incr(`rl:bizpub:${ip}`, 3600).catch(() => 0);
+    if (n > 15) return fail('تعداد درخواست انتشار بیش از حد مجاز است؛ یک ساعت دیگر امتحان کنید.', 429);
+  }
   let cat: PublicCatalog;
   try {
     cat = cleanCatalog(raw, slug, now);
@@ -52,7 +57,7 @@ export async function publish(slug: string, token: unknown, raw: unknown, now: n
   const claimed = await kv.setNx(K.owner(slug), h, CATALOG_TTL);
   if (!claimed) {
     const cur = await kv.get<string>(K.owner(slug));
-    if (cur !== h) return fail('این نامک را کسب‌وکار دیگری برداشته؛ نامک دیگری انتخاب کنید.', 409);
+    if (!safeEqual(cur, h)) return fail('این نامک را کسب‌وکار دیگری برداشته؛ نامک دیگری انتخاب کنید.', 409);
     await kv.set(K.owner(slug), h, CATALOG_TTL);
   }
   await kv.set(K.pub(slug), cat, CATALOG_TTL);
@@ -63,7 +68,9 @@ export async function publish(slug: string, token: unknown, raw: unknown, now: n
 export async function unpublish(slug: string, token: unknown): Promise<Result> {
   const o = await owns(slug, token);
   if (!o.ok) return o;
-  for (const id of await kv.lrange(K.inbox(slug))) await kv.del(K.item(slug, id));
+  for (const id of await kv.lrange(K.inbox(slug))) {
+    await Promise.all([kv.del(K.item(slug, id)), kv.del(K.ref(slug, id))]);
+  }
   await Promise.all([kv.del(K.pub(slug)), kv.del(K.owner(slug)), kv.del(K.inbox(slug)), kv.srem(K.index, slug)]);
   return { ok: true };
 }
@@ -161,8 +168,9 @@ export async function setRefStatus(slug: string, token: unknown, id: string, sta
 /** Published businesses (the Telegram directory). */
 export async function directory(): Promise<PublicCatalog[]> {
   const slugs = await kv.smembers(K.index);
-  const cats = await Promise.all(slugs.slice(0, 300).map((s) => kv.get<PublicCatalog>(K.pub(s))));
-  const gone = slugs.filter((_, i) => !cats[i]);
+  const batch = slugs.slice(0, 300);
+  const cats = await Promise.all(batch.map((s) => kv.get<PublicCatalog>(K.pub(s))));
+  const gone = batch.filter((_, i) => !cats[i]);
   for (const s of gone) await kv.srem(K.index, s);
   return cats.filter((c): c is PublicCatalog => !!c);
 }

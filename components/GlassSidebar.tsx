@@ -96,10 +96,11 @@ export default function GlassSidebar({
     }
   }, [activeGroupTitle]);
 
-  // Global Cmd+K / Ctrl+K shortcut to focus sidebar search
+  // Global Cmd+K / Ctrl+K shortcut to focus sidebar search (skip when mobile drawer is closed)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (window.innerWidth < 1024 && !mobileOpen) return;
         e.preventDefault();
         if (collapsed && window.innerWidth >= 1024) onToggleCollapse();
         requestAnimationFrame(() => searchRef.current?.focus());
@@ -107,7 +108,7 @@ export default function GlassSidebar({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [collapsed, onToggleCollapse]);
+  }, [collapsed, mobileOpen, onToggleCollapse]);
 
   const trimmed = query.trim();
   const searchHits = useMemo(() => {
@@ -201,6 +202,8 @@ export default function GlassSidebar({
 
       <aside
         className={`gs-shell${isCollapsedDesktop ? ' is-collapsed' : ''}${mobileOpen ? ' is-mobile-open' : ''}`}
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen ? true : undefined}
         aria-label="منوی اصلی"
         dir="rtl"
       >

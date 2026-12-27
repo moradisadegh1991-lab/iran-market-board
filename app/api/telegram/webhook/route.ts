@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { safeEqual } from '@/lib/auth';
 import { handleUpdate } from '@/lib/telegram/handler';
 import { webhookSecret } from '@/lib/telegram/api';
 import { maybeTick } from '@/lib/paper';
@@ -8,7 +9,7 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   const secret = webhookSecret();
-  if (!secret || req.headers.get('x-telegram-bot-api-secret-token') !== secret) {
+  if (!secret || !safeEqual(req.headers.get('x-telegram-bot-api-secret-token'), secret)) {
     return NextResponse.json({ ok: false }, { status: 401 });
   }
   const update = await req.json().catch(() => null);

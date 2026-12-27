@@ -98,7 +98,8 @@ function overlapping(r: number[], n: number): number[] {
  * Cornish–Fisher quantile function integrated numerically over the tail.
  */
 function cfTailMean(S: number, K: number, sd: number): number {
-  const ps = [0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.045, 0.05];
+  // Midpoint quadrature on (0, 0.05) — includes extreme tail (0, 0.005) rather than dropping it
+  const ps = [0.0025, 0.0075, 0.0125, 0.0175, 0.0225, 0.0275, 0.0325, 0.0375, 0.0425, 0.0475];
   let sum = 0;
   for (const p of ps) sum += cornishFisher(zFor(p), S, K) * sd;
   return sum / ps.length;
@@ -133,10 +134,10 @@ export function portfolioRisk(
   const notes: string[] = [];
   const assumed = (why: string): PortfolioRisk => ({
     annualVolPct: fallback.annualVolPct,
-    varPct: fallback.varPct,
+    varPct: isNum(fallback.varPct) ? clamp(fallback.varPct, 0, 99.9) : null,
     // Without a measured distribution the only honest tail estimate is the normal one:
-    // ES₉₅/VaR₉₅ = φ(z)/(0.05·z) ≈ 1.2546 for a normal.
-    esPct: isNum(fallback.varPct) ? fallback.varPct * 1.2546 : null,
+    // ES₉₅/VaR₉₅ = φ(z)/(0.05·z) ≈ 1.2546 for a normal, capped below 100% for unlevered spot.
+    esPct: isNum(fallback.varPct) ? clamp(fallback.varPct * 1.2546, 0, 99.9) : null,
     basis: 'assumed',
     obs: 0,
     avgCorrPct: null,
@@ -157,12 +158,15 @@ export function portfolioRisk(
   const cashWeight = sleeves.filter((s) => !s.series || s.series.prices.length < MIN_SERIES).reduce((a, s) => a + s.weight, 0);
   const cashDaily = sleeves.filter((s) => isNum(s.fixedDaily)).reduce((a, s) => a + s.weight * s.fixedDaily!, 0);
 
-  // the portfolio's own daily return series — correlations enter through the data, not an assumption
+  // Exact simple-return portfolio aggregation converted back to log return (preserves Jensen's inequality)
   const port: number[] = [];
   for (let t = 0; t < obs; t++) {
-    let r = cashDaily;
-    for (let i = 0; i < risky.length; i++) r += risky[i].weight * (risky[i].volMult ?? 1) * rets[i][t];
-    port.push(r);
+    let simple = cashDaily;
+    for (let i = 0; i < risky.length; i++) {
+      const mult = risky[i].volMult ?? 1;
+      simple += risky[i].weight * (Math.exp(clamp(mult * rets[i][t], -5, 5)) - 1);
+    }
+    port.push(Math.log(Math.max(1e-6, 1 + simple)));
   }
 
   const spanDays = Math.max(1, (Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / 86400000);
