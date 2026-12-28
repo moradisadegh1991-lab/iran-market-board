@@ -6,6 +6,7 @@ import { fmtPct, fmtPrice, isNum } from '@/lib/num';
 import type { AssetScenario, HorizonKey, ScenarioGroup, ScenarioRow } from '@/lib/types';
 import { WithSnapshot } from '../SnapshotProvider';
 import { Chips, FilterBar, MultiChips, PageHead } from '../ui';
+import TradingHubNav from './TradingHubNav';
 
 const GROUP_LABEL: Record<ScenarioGroup, string> = { tse: 'بورس', fx: 'ارز', gold: 'طلا و سکه', crypto: 'بیت‌کوین', alt: 'آلت‌کوین' };
 const GROUP_ORDER: ScenarioGroup[] = ['tse', 'fx', 'gold', 'crypto', 'alt'];
@@ -104,6 +105,7 @@ export default function ScenariosView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="بدترین و بهترین سناریو">
         برای هر افق، بازه‌ای که قیمت با احتمال ۹۰٪ در آن می‌ماند: سمت چپ بدترین حالت، سمت راست بهترین حالت و خط تیره سناریوی میانه. زیر هر دارایی نوشته شده این بازه از چه عددهایی آمده است.
       </PageHead>

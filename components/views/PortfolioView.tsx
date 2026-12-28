@@ -8,6 +8,7 @@ import { Chips, FilterBar, PageHead } from '../ui';
 import HoldingsPanel from '../HoldingsPanel';
 import PortfolioCompare from '../finance/PortfolioCompare';
 import TradePlanner from '../finance/TradePlanner';
+import TradingHubNav from './TradingHubNav';
 
 const CLS_CLASS = { cash: 'c-cash', usd: 'c-usd', gold: 'c-gold', equity: 'c-equity', btc: 'c-btc', spec: 'c-spec' } as const;
 
@@ -18,6 +19,7 @@ export default function PortfolioView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="سبد دارایی پیشنهادی">وزن پایه هر پروفایل با ریسک ورودِ همان افق تنظیم می‌شود: ریسک پایین‌تر وزن بیشتر، ریسک بالاتر انتقال به درآمد ثابت. سقف کریپتو برای هر پروفایل ثابت است.</PageHead>
       <WithSnapshot>
         {(snap) => {

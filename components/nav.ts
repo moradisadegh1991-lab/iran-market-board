@@ -71,7 +71,7 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'بازار',
     tone: 'saffron',
     items: [
-      { href: '/market', label: 'نمای بازار', icon: '🏷' },
+      { href: '/market', label: 'بازار و پیش‌بینی یکپارچه', icon: '🏷', hint: '۴ بخش: بورس، کریپتو، فلزات و ارز' },
       { href: '/growth', label: 'دیده‌بان شروع رشد', icon: '📈' },
       { href: '/charts', label: 'نمودار و پیش‌بینی', icon: '📉' },
       { href: '/scenarios', label: 'سناریوها', icon: '🔭' },

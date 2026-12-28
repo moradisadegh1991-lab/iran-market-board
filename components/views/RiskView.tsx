@@ -6,6 +6,7 @@ import type { AssetRisk, HorizonKey } from '@/lib/types';
 import PositionSizer from '../PositionSizer';
 import { WithSnapshot } from '../SnapshotProvider';
 import { Chips, FilterBar, PageHead, Select, Toggle } from '../ui';
+import TradingHubNav from './TradingHubNav';
 
 type Mode = 'buy' | 'hold' | 'sell';
 type Group = 'all' | 'fx' | 'gold' | 'crypto' | 'tse';
@@ -87,6 +88,7 @@ export default function RiskView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="ریسک در شش افق زمانی">صفر یعنی کم‌ریسک و صد یعنی پرریسک. {MODE_HELP[mode]} روی هر خانه بزنید تا جزئیات و بازه محتمل قیمت را ببینید.</PageHead>
       <WithSnapshot>
         {(snap) => {

@@ -70,7 +70,8 @@
     "test:proactive": "tsx scripts/proactive-assistant-test.ts",
     "test:quant": "tsx scripts/quant-engine-test.ts",
     "test:m2": "tsx scripts/milestone2-test.ts",
-    "test:agents": "tsx scripts/eval/agent-eval.ts"
+    "test:agents": "tsx scripts/eval/agent-eval.ts",
+    "test:hub": "tsx scripts/unified-market-voice-test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

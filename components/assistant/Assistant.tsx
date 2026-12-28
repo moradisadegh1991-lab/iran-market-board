@@ -2,7 +2,13 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '@/lib/api';
+import { scrubFinancialSummary } from '@/lib/agents/guardrails';
+import { parseCioResponse } from '@/lib/agents/protocol';
+import type { HitlActionProposal } from '@/lib/agents/tools';
 import { answerQuestion, BIZ_HELP_TEXT, HELP_TEXT, parseQuestion, type Reply } from '@/lib/assistant/ask';
+import { answerFinancialAdvice, matchPriorityFinancialAdvice } from '@/lib/assistant/financial-coach';
+import { advisorSummary } from '@/lib/finance/calc';
 import { bizAnswer, bizBegin, bizStart } from '@/lib/biz/voice';
 import { lendStart } from '@/lib/finance/voice-lend';
 import { flowAnswer, flowChoose, flowCommit, flowEdit, flowRows, flowSavedText, flowUndo, type Flow, type FlowSaved } from './flows';
@@ -12,6 +18,8 @@ import { newId, type Txn } from '@/lib/finance/model';
 import { answer, choose, commitBatchVoice, commitVoice, draftRows, edit, parseBatchVoice, startVoice, type Ask, type BatchItem, type VoiceState } from '@/lib/finance/voice';
 import { setVoicePref, SPEEDS, VOICE_INFO, VOICE_SPEAK_KEY, VoiceError, voiceIO, voicePref, wakeIO, type AppCrash, type VoiceErr, type VoiceIO, type WakeSensitivity, type WakeState } from '@/lib/voice-io';
 import { useFinance } from '../finance/FinanceProvider';
+import HitlActionCard from '../finance/HitlActionCard';
+import { useSnapshot } from '../SnapshotProvider';
 import { addItem } from '@/lib/finance/shopping';
 import { buildProactiveQueue, nextProactivePrompt, type ProactiveItem } from '@/lib/assistant/proactive';
 import { useNotify } from '../NotifyProvider';
@@ -41,11 +49,15 @@ interface Item {
   link?: Reply['link'];
   /** the chart's sentence, once it arrived */
   summary?: string;
+  /** original user question if user wants 1-tap Cloud CIO Agent escalation */
+  cloudQuestion?: string;
+  /** structured HITL Action Cards returned by the Cloud CIO Agent */
+  proposals?: HitlActionProposal[];
 }
 
 // opened by the phone's assist gesture, the tile or the shortcut (rule 74): short, and it listens right away
-const ASSIST_HI = 'بفرمایید؛ گوش می‌دهم. بپرسید یا تراکنش بگویید.';
-const GREETING = 'سلام! تراکنش یا قرض بگویید تا ثبت کنم، یا بپرسید: «قیمت دلار چنده؟»، «این ماه چقدر خرج کردم؟»، «قسط بعدیم کیه؟»، «دارایی‌هام از تورم جلو زدن؟». برای همه کارها بگویید «راهنما».';
+const ASSIST_HI = 'بفرمایید؛ گوش می‌دهم. هر سؤال مالی دارید بپرسید یا تراکنش بگویید.';
+const GREETING = 'سلام! دستیار و مشاور صوتی مالی شما هستم. هر سؤال مالی بپرسید («طلا بخرم یا دلار؟»، «وام ۲۰۰ میلیونی ۲۳ درصد بگیرم؟»، «تست استرس سبدم»، «بخش بورس و کریپتو چطوره؟») یا تراکنش بگویید تا ثبت کنم.';
 // with a business (rule 81): the shop first — a sale, a booking, the calendar
 const GREETING_BIZ =
   'سلام! فروش بگویید («دو تا لاته و یه کیک فروختم، نقد»)، نوبت بگذارید («برای سارا فردا ساعت پنج نوبت اصلاح مو بذار») یا بپرسید: «نوبت‌های فردا»، «فردا ساعت پنج خالیه؟»، «فروش امروز چقدر بود؟». تراکنش، قرض («به رضا دو میلیون از صندوق مغازه قرض دادم») و قیمت هم می‌شود.';
@@ -87,6 +99,7 @@ export default function Assistant({
   initialText?: string;
 }) {
   const { data, today, update, items } = useFinance();
+  const { snap } = useSnapshot();
   const { alerts, setAlerts } = useNotify();
   const router = useRouter();
   // an answer that offers to do something (set a price alert, open a page): done only on «بله» or its button
@@ -96,6 +109,10 @@ export default function Assistant({
   dataRef.current = data;
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const snapRef = useRef(snap);
+  snapRef.current = snap;
+  const [cloudSecret, setCloudSecret] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
   const [io, setIo] = useState<VoiceIO | null>(null);
   const ioRef = useRef<VoiceIO | null>(null);
   const [log, setLog] = useState<Item[]>([]);
@@ -642,6 +659,29 @@ export default function Assistant({
       }
     }
 
+    // high-precision financial advisory consultations (loan arbitrage, asset comparisons, stress tests,
+    // real inflation attribution, capital buckets/DCA, 4-pillar sector outlook) — before bare price lookup / txn capture
+    if (!cur || cur.asking === 'open') {
+      for (const a of alts) {
+        const advice = matchPriorityFinancialAdvice(d, itemsRef.current, today, a, snapRef.current);
+        if (advice) {
+          if (cur) setTxnState(null);
+          triggerFlash('success');
+          push(
+            { who: 'me', text: a },
+            {
+              who: 'bot',
+              text: advice.text,
+              link: advice.link,
+              cloudQuestion: advice.canEscalateCloud ? a : undefined,
+            },
+          );
+          void speakThenMaybeListen(advice.speech);
+          return;
+        }
+      }
+    }
+
     // a question — unless a transaction is waiting for an answer these words could be
     if (!cur || cur.asking === 'open') {
       for (const a of alts) {
@@ -688,8 +728,27 @@ export default function Assistant({
         }
       }
       if (!cur) {
-        push({ who: 'me', text: said }, { who: 'bot', text: `متوجه نشدم. ${HELP_TEXT}${d.biz ? BIZ_HELP_TEXT : ''}` });
-        void say(d.biz ? 'متوجه نشدم. می‌توانید فروش یا تراکنش بگویید، نوبت بذارید یا بپرسید.' : 'متوجه نشدم. می‌توانید تراکنش بگویید یا قیمت و نمودار بپرسید.');
+        // Full offline-first Financial Advisory Agent: answers loan, investment comparison, stress test,
+        // buckets/DCA, real attribution, 4-pillar market briefs, and general personal finance guidance!
+        for (const a of alts) {
+          const advice = answerFinancialAdvice(d, itemsRef.current, today, a, snapRef.current);
+          if (advice) {
+            triggerFlash('success');
+            push(
+              { who: 'me', text: a },
+              {
+                who: 'bot',
+                text: advice.text,
+                link: advice.link,
+                cloudQuestion: advice.canEscalateCloud ? a : undefined,
+              },
+            );
+            void speakThenMaybeListen(advice.speech);
+            return;
+          }
+        }
+        push({ who: 'me', text: said }, { who: 'bot', text: `متوجه نشدم. ${HELP_TEXT}${d.biz ? BIZ_HELP_TEXT : ''}`, cloudQuestion: said });
+        void say(d.biz ? 'متوجه نشدم. می‌توانید فروش، تراکنش یا هر سؤال مالی بپرسید.' : 'متوجه نشدم. می‌توانید تراکنش بگویید یا هر سؤال مالی و سرمایه‌گذاری بپرسید.');
         return;
       }
     }
@@ -833,6 +892,48 @@ export default function Assistant({
     push({ who: 'bot', text: 'برگردانده شد؛ آن تراکنش از دفتر حذف شد.' });
   }
 
+  async function askCloudCio(question: string) {
+    const d = dataRef.current;
+    if (!d || cloudBusy) return;
+    let sec = cloudSecret.trim();
+    if (!sec) {
+      sec = (window.prompt('برای مشورت عمیق با ایجنت کلود (CIO)، رمز ADVISOR_SECRET را وارد کنید (در حافظه موقت همین نشست می‌ماند):') ?? '').trim();
+      if (!sec) return;
+      setCloudSecret(sec);
+    }
+    quiet();
+    setCloudBusy(true);
+    triggerFlash('thinking');
+    try {
+      const summary = scrubFinancialSummary(advisorSummary(d, itemsRef.current, today));
+      const res = await fetch(api('/api/advisor'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-advisor-secret': sec },
+        body: JSON.stringify({ summary, messages: [{ role: 'user', content: question }] }),
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || `خطای ${res.status}`);
+      }
+      const raw = await res.text();
+      const { text, meta } = parseCioResponse(raw);
+      triggerFlash('success');
+      push({
+        who: 'bot',
+        text: text || 'پاسخ دریافت شد.',
+        proposals: meta?.proposals ?? [],
+      });
+      // Read the first 2 sentences aloud smoothly
+      const spokenSnippet = text.replace(/[#*`•]/g, '').split(/(?<=[.!؟\n])\s+/).slice(0, 2).join(' ').slice(0, 280);
+      if (spokenSnippet) void say(spokenSnippet);
+    } catch (e) {
+      triggerFlash('error');
+      push({ who: 'bot', text: `خطا در ارتباط با مشاور کلود: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setCloudBusy(false);
+    }
+  }
+
   function nextQuickTxn() {
     if (!data) return;
     quiet();
@@ -939,25 +1040,45 @@ export default function Assistant({
 
         {!dlg && !pending && !batch?.length && log.length <= 2 ? <div className="assistant-suggestions" aria-label="پیشنهادهای گفتگو">
           {[
-            'چی مونده ثبت کنم؟',
-            'خلاصه مالی من چطوره؟',
-            'سپر تورمی و نقد راکد من',
-            'الان چی بخرم؟',
-            'کجا بیشتر خرج کردم؟',
+            'وضعیت مالیم چطوره؟',
+            'طلا بخرم یا دلار؟',
+            'وام ۲۰۰ میلیونی ۲۳ درصد بگیرم؟',
+            'تست استرس سبدم چطوره؟',
+            'وضعیت بورس و کریپتو چطوره؟',
+            'باکت‌ها و خرید پله‌ای من',
             ...(data.inbox.length ? ['پیامک‌های منتظر'] : []),
           ].map((q) => <button key={q} type="button" onClick={() => { quiet(); heard([q]); }}><Sparkles size={14} aria-hidden="true" />{q}</button>)}
         </div> : null}
         <ol className="voice-log" ref={logRef} role="log" aria-label="گفتگو با دستیار" aria-live="polite">
           {log.map((t) => (
             <li key={t.id} className={`${t.who}${t.chart ? ' has-chart' : ''}`}>
-              {t.text}
+              <span style={{ whiteSpace: 'pre-line' }}>{t.text}</span>
               {t.chart ? <AskChart spec={t.chart} onSummary={(s) => onChart(t.id, s)} /> : null}
               {t.summary ? <p className="ask-summary">{t.summary}</p> : null}
-              {t.link ? (
-                <Link className="ask-link" href={t.link.href} onClick={onClose}>
-                  {t.link.label} ‹
-                </Link>
+              {t.proposals?.length ? (
+                <div style={{ marginTop: 6 }}>
+                  {t.proposals.map((prop) => (
+                    <HitlActionCard key={prop.id} proposal={prop} d={data} />
+                  ))}
+                </div>
               ) : null}
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: t.link || t.cloudQuestion ? 6 : 0 }}>
+                {t.link ? (
+                  <Link className="ask-link" href={t.link.href} onClick={onClose}>
+                    {t.link.label} ‹
+                  </Link>
+                ) : null}
+                {t.cloudQuestion ? (
+                  <button
+                    type="button"
+                    className="fin-mini"
+                    disabled={cloudBusy}
+                    onClick={() => void askCloudCio(t.cloudQuestion!)}
+                  >
+                    {cloudBusy ? 'در حال تحلیل CIO…' : 'تحلیل عمیق‌تر با ایجنت کلود (CIO)'}
+                  </button>
+                ) : null}
+              </div>
             </li>
           ))}
           {partial ? <li className="me partial">{partial}…</li> : null}

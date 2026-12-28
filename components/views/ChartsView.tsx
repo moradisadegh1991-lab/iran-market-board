@@ -14,6 +14,7 @@ import { INDICATOR_LAST_KEY, validIndicators } from '@/lib/indicator-presets';
 import ChartAnalyst from '../ChartAnalyst';
 import ForecastPanel from '../ForecastPanel';
 import { useSnapshot } from '../SnapshotProvider';
+import TradingHubNav from './TradingHubNav';
 import { Chips, FilterBar, PageHead } from '../ui';
 
 const PriceChart = dynamic(() => import('../PriceChart'), { ssr: false, loading: () => <div className="chart-host skeleton" /> });
@@ -118,6 +119,7 @@ export default function ChartsView() {
 
   return (
     <div className="wrap">
+      <TradingHubNav />
       <PageHead title="نمودار قیمت">
         {mode === 'price'
           ? 'دارایی و بازه زمانی را انتخاب کنید. روی نمودار انگشت یا نشانگر را حرکت دهید تا قیمت هر لحظه را ببینید.'
